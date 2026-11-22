@@ -69,10 +69,35 @@
     ],
     "win": {
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "public/icon/favicon.ico",
       "requestedExecutionLevel": "requireAdministrator"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -87,8 +112,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://cdn.mikumod.com/desktop/${channel}",
-        "channel": "stable",
+        "url": "https://cdn.mikumod.com/desktop",
         "useMultipleRangeRequest": false
       }
     ]

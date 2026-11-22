@@ -41,7 +41,6 @@ export interface UpdaterProgress {
   [key: string]: unknown
 }
 
-export type UpdateChannel = 'stable' | 'beta' | 'alpha'
 
 export interface SteamGame {
   appId: string

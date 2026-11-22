@@ -1,38 +1,16 @@
-import path from 'path'
-import fs from 'fs'
 import { ipcMain, app } from 'electron'
 import electronUpdater from 'electron-updater'
 import { getMainWindow } from '../core/window'
-import { getDesktopPaths } from '../core/paths'
 import { IpcChannels } from '@shared/ipc-channels'
 
 const { autoUpdater } = electronUpdater
-
-const ALLOWED_CHANNELS = new Set(['stable', 'beta', 'alpha'])
-
-function getChannelFile() {
-  return path.join(getDesktopPaths().dataDir, 'update-channel.txt')
-}
-
-function readChannel() {
-  try {
-    const v = fs.readFileSync(getChannelFile(), 'utf-8').trim()
-    if (ALLOWED_CHANNELS.has(v)) return v
-  } catch {}
-  return 'stable'
-}
-
-function writeChannel(channel: string) {
-  if (!ALLOWED_CHANNELS.has(channel)) return false
-  try { fs.writeFileSync(getChannelFile(), channel, 'utf-8'); return true } catch { return false }
-}
 
 export function initAutoUpdater() {
   if (!autoUpdater) return
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = true
   autoUpdater.allowDowngrade = false
-  autoUpdater.channel = readChannel()
+  autoUpdater.disableDifferentialDownload = true
 
   const sendEvent = (payload: any) => {
     const win = getMainWindow()
@@ -57,7 +35,12 @@ export function registerUpdaterIPC() {
 
   ipcMain.handle(IpcChannels.updater.download, async () => {
     if (!autoUpdater) return false
-    try { await autoUpdater.downloadUpdate(); return true } catch { return false }
+    try {
+      await autoUpdater.downloadUpdate()
+      return true
+    } catch {
+      return false
+    }
   })
 
   ipcMain.handle(IpcChannels.updater.install, () => {
@@ -66,11 +49,4 @@ export function registerUpdaterIPC() {
   })
 
   ipcMain.handle(IpcChannels.appVersion, () => app.getVersion())
-  ipcMain.handle(IpcChannels.updater.getChannel, () => readChannel())
-
-  ipcMain.handle(IpcChannels.updater.setChannel, (_event, channel: string) => {
-    if (!writeChannel(channel)) return { success: false }
-    if (autoUpdater) autoUpdater.channel = channel
-    return { success: true }
-  })
 }

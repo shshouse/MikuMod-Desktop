@@ -58,8 +58,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updaterCheck: () => ipcRenderer.invoke(IpcChannels.updater.check),
   updaterDownload: () => ipcRenderer.invoke(IpcChannels.updater.download),
   updaterInstall: () => ipcRenderer.invoke(IpcChannels.updater.install),
-  updaterGetChannel: () => ipcRenderer.invoke(IpcChannels.updater.getChannel),
-  updaterSetChannel: (channel: string) => ipcRenderer.invoke(IpcChannels.updater.setChannel, channel),
   getAppVersion: () => ipcRenderer.invoke(IpcChannels.appVersion),
   onUpdaterEvent: (callback: (data: unknown) => void) => {
     ipcRenderer.on(IpcChannels.updater.event, (_e, data) => callback(data))

@@ -56,8 +56,6 @@ export const IpcChannels = {
     check: 'updater-check',
     download: 'updater-download',
     install: 'updater-install',
-    getChannel: 'updater-get-channel',
-    setChannel: 'updater-set-channel',
     event: 'updater-event',
   },
   login: {

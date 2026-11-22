@@ -19,7 +19,6 @@ import { NotificationsPage } from "@/pages/notifications"
 import { showToast } from "@/lib/toast"
 import { ToastViewport } from "@/components/toast-viewport"
 import { ConfirmDialog } from "@/components/confirm-dialog"
-import { ForceUpdateGate } from "@/components/force-update-gate"
 
 const MOD_PRESELECT_VERSION_KEY = "mikumod_mod_preselect_version"
 
@@ -239,7 +238,7 @@ function App() {
   }, [activeTab, searchQuery, localPaths, customGames, platformGames, persistPaths, handleSetPath, navigateTo, handleBack])
 
   return (
-    <ForceUpdateGate>
+    <>
       <div className="dark h-screen w-screen flex overflow-hidden bg-background text-foreground">
         <Sidebar activeTab={activeTab} onTabChange={navigateTo} installedGames={installedGames} />
         <div className="flex-1 flex flex-col overflow-hidden">
@@ -261,7 +260,7 @@ function App() {
         <ToastViewport />
         <ConfirmDialog />
       </div>
-    </ForceUpdateGate>
+    </>
   )
 }
 

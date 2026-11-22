@@ -16,7 +16,6 @@ import type {
   AcceleratorProxyMode,
   UpdaterInfo,
   UpdaterProgress,
-  UpdateChannel,
 } from '@shared/electron-api'
 
 export type {
@@ -25,7 +24,6 @@ export type {
   AcceleratorProxyMode,
   UpdaterInfo,
   UpdaterProgress,
-  UpdateChannel,
 }
 
 export interface ElectronAPI {
@@ -51,8 +49,6 @@ export interface ElectronAPI {
   updaterCheck: () => Promise<{ available: boolean; info?: UpdaterInfo; reason?: string }>
   updaterDownload: () => Promise<boolean>
   updaterInstall: () => void
-  updaterGetChannel: () => Promise<UpdateChannel>
-  updaterSetChannel: (channel: UpdateChannel) => Promise<{ success: boolean }>
   getAppVersion: () => Promise<string>
   onUpdaterEvent: (callback: (data: { type: string; info?: UpdaterInfo; progress?: UpdaterProgress; error?: string }) => void) => void
 
