@@ -8,6 +8,7 @@ export interface DesktopPaths {
   logsDir: string
   modsDir: string
   backupsDir: string
+  certsDir: string
 }
 
 function getAppBaseDir() {
@@ -34,6 +35,7 @@ export function initializeDesktopPaths(): DesktopPaths {
   const fallbackDataDir = app.getPath('userData')
   const dataDir = canWriteDirectory(preferredDataDir) ? preferredDataDir : fallbackDataDir
   const logsDir = path.join(dataDir, 'logs')
+  const certsDir = path.join(dataDir, 'certs')
   const preferredModsDir = path.join(appDir, 'mods')
   const modsDir = canWriteDirectory(preferredModsDir) ? preferredModsDir : path.join(dataDir, 'mods')
   const preferredBackupsDir = path.join(appDir, 'backups')
@@ -46,7 +48,7 @@ export function initializeDesktopPaths(): DesktopPaths {
   app.setPath('userData', dataDir)
   app.setPath('logs', logsDir)
 
-  _paths = { appDir, dataDir, logsDir, modsDir, backupsDir }
+  _paths = { appDir, dataDir, logsDir, modsDir, backupsDir, certsDir }
   return _paths
 }
 

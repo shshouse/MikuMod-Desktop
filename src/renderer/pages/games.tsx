@@ -6,7 +6,7 @@ import type { GameSummary } from "@/lib/api"
 import { saveCustomGames, saveLocalGamePaths } from "@/lib/desktop-config"
 import type { CustomGameEntry } from "@/lib/desktop-config"
 
-// ponytail: gameName -> miName 映射, 用于检测到游戏后自动写入 XXMI Config
+// gameName -> miName 映射, 用于检测到游戏后自动写入 XXMI Config
 function resolveMiName(gameName: string): string | null {
   const lower = (gameName || "").toLowerCase()
   if (lower.includes("endfield") || lower.includes("终末地")) return "EFMI"

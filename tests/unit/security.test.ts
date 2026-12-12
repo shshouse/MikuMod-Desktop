@@ -15,8 +15,10 @@ vi.mock('../../src/main/core/paths', () => ({
   getDesktopPaths: () => ({
     appDir: `${state.base}/app`,
     dataDir: `${state.base}/data`,
+    logsDir: `${state.base}/data/logs`,
     modsDir: `${state.base}/mods`,
     backupsDir: `${state.base}/backups`,
+    certsDir: `${state.base}/data/certs`,
   }),
 }))
 
@@ -65,5 +67,19 @@ describe('security paths', () => {
     const custom = path.join(state.base, 'custom')
     expect(authorizeBaseDir(custom)).toBe(path.normalize(custom))
     expect(isPathAllowed(path.join(custom, 'nested', 'file.txt'))).toBe(true)
+  })
+
+  it('拒绝访问运行时 certs 目录，同时允许 data 目录下的同级文件', () => {
+    const certsDir = path.join(state.base, 'data', 'certs')
+    const keyPath = path.join(certsDir, 'ca.key')
+    expect(isPathAllowed(certsDir)).toBe(false)
+    expect(isPathAllowed(keyPath)).toBe(false)
+    expect(isPathAllowed(path.join(state.base, 'data', 'config.json'))).toBe(true)
+    expect(isPathAllowed(path.join(state.base, 'data', 'certs-backup', 'note.txt'))).toBe(true)
+
+    if (process.platform === 'win32') {
+      const upperKeyPath = path.join(state.base, 'DATA', 'CERTS', 'CA.KEY')
+      expect(isPathAllowed(upperKeyPath)).toBe(false)
+    }
   })
 })

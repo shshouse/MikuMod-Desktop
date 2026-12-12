@@ -65,7 +65,7 @@ export class MultiDownload {
       } else {
         const { totalLength, acceptRanges } = await this.head()
         this.totalLength = totalLength
-        // ponytail: CF 边缘缓存命中时 Range 请求会返回 200 完整文件，
+        // CF 边缘缓存命中时 Range 请求会返回 200 完整文件，
         // 多段写入会数据错位。先探测是否真正返回 206，再决定分段。
         const rangeSupported = acceptRanges && await this.probeRangeSupport()
         this.segments = this.buildSegments(totalLength, rangeSupported)

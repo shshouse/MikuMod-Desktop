@@ -35,7 +35,7 @@ export interface DownloadTask {
   installing?: boolean
   resumeData?: DownloadResumeData
   manuallyPaused?: boolean
-  // ponytail: 版本号, 用于版本分层目录
+  // 用于版本分层目录
   versionString?: string
 }
 
@@ -355,7 +355,7 @@ class DownloadStore {
     if (typeof window !== "undefined" && window.electronAPI) {
       const gameName = sanitizeSegment(task.game)
       const modFolder = resolveDownloadModFolder(task)
-      // ponytail: 版本分层 mods/<game>/<modFolder>/<versionString>/
+      // 版本分层 mods/<game>/<modFolder>/<versionString>/
       const versionFolder = task.versionString ? sanitizeSegment(task.versionString) : undefined
       const versionPath = versionFolder && versionFolder !== "Unknown" ? `${modFolder}\\${versionFolder}` : modFolder
       let saveDir: string

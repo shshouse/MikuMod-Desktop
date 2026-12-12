@@ -17,7 +17,7 @@ export const XXMI_MI_GAME_MAP: Record<XxmiRuntimeName, string> = {
   HIMI: 'Honkai Impact 3rd',
 }
 
-// ponytail: 用模糊匹配做 gameName -> miName 映射
+// 用模糊匹配做 gameName -> miName 映射
 // 平台 DB 的游戏名可能中英混用/带版本号, 精确匹配不可靠
 export function resolveMiNameByGameName(gameName: string): XxmiRuntimeName | null {
   const lower = String(gameName || '').toLowerCase()

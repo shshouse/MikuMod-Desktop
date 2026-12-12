@@ -85,14 +85,23 @@ function getSafeBaseDirs() {
   ]
 }
 
-const PROTECTED_PATHS = [
-  path.join(app.getPath('userData'), 'certs'),
-]
+function isInside(base: string, target: string) {
+  const normalizeForCompare = (p: string) => {
+    const resolved = path.normalize(path.resolve(p))
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+  }
+  const normalizedBase = normalizeForCompare(base)
+  const normalizedTarget = normalizeForCompare(target)
+  const prefix = normalizedBase.endsWith(path.sep) ? normalizedBase : normalizedBase + path.sep
+  return normalizedTarget === normalizedBase || normalizedTarget.startsWith(prefix)
+}
 
 export function isPathAllowed(targetPath: string | undefined) {
   if (typeof targetPath !== 'string' || !targetPath.trim()) return false
-  const normalized = path.normalize(path.resolve(targetPath))
-  if (PROTECTED_PATHS.some(p => normalized.startsWith(p + path.sep) || normalized === p)) return false
+  const paths = getDesktopPaths()
+  // 运行时现算：initializeDesktopPaths 会重设 dataDir，模块顶层求值会指向错误的默认目录
+  const protectedDirs = [paths.certsDir]
+  if (protectedDirs.some(dir => isInside(dir, targetPath))) return false
   const baseDirs = getSafeBaseDirs()
-  return baseDirs.some(base => normalized.startsWith(base + path.sep) || normalized === base)
+  return baseDirs.some(base => isInside(base, targetPath))
 }

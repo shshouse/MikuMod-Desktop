@@ -118,7 +118,6 @@ async function restoreRecordToDisk(record: any, state: ModState, cache: Map<stri
     const activeModId = record.owners[record.owners.length - 1]
     const activeMod = state.mods[activeModId]
     if (!activeMod) throw new Error(`缺少模组记录: ${activeModId}`)
-    // ponytail: 内容在 libraryPath/source/
     const sourcePath = path.join(activeMod.libraryPath, 'source', ...record.relativePath.split('/'))
     await copyFileSafe(sourcePath, targetPath)
     return
@@ -140,13 +139,12 @@ function resolveImportName(input: ImportInput) {
   return ext ? baseName.slice(0, -ext.length) : baseName
 }
 
-// ponytail: 计算版本子目录名, 兜底 unknown
 function resolveVersionFolder(versionString?: string): string {
   const v = sanitizeSegment(versionString)
   return v && v !== 'Unknown' ? v : 'unknown'
 }
 
-// ponytail: 计算压缩包原文件名 (保留作者上传的原名, 不改成 original.zip)
+// 保留作者上传的原名, 不改成 original.zip
 function resolveArchiveFileName(input: ImportInput): string | null {
   // 优先 archiveFileName (下载场景, 作者上传原名)
   if (input.archiveFileName) return sanitizeSegment(input.archiveFileName)
@@ -159,7 +157,7 @@ function resolveArchiveFileName(input: ImportInput): string | null {
 }
 
 export async function importExternalMod(app: Electron.App, input: ImportInput, modsRootDir: string, backupsRootDir?: string): Promise<ModSummary> {
-  // ponytail: mod_number=9 是 XXMI 框架包唯一标识, 不依赖 gameName
+  // mod_number=9 是 XXMI 框架包唯一标识, 不依赖 gameName
   // API 返回 mod_number 是数字, 必须用 String() 统一类型
   const isXxmiPackage = String(input.modNumber) === '9'
   const effectiveGameName = isXxmiPackage ? 'XXMI' : input.gameName
@@ -208,7 +206,6 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
     if (existingForPlatform) {
       modRecord = existingForPlatform
       modDir = existingForPlatform.libraryPath
-      // ponytail: 内容统一放 source/, 清理旧的 source/ 和根目录散落文件
       sourceDir = path.join(modDir, 'source')
       await removePath(sourceDir)
       await removeFileIfExists(path.join(modDir, 'manifest.json')).catch(() => {})
@@ -220,7 +217,7 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
         }
       }
     } else {
-      // ponytail: XXMI 框架包走简化路径 - 直接 mods/XXMI/, 不存 source/ (避免和 frameworks/ 重复 149MB)
+      // XXMI 框架包走简化路径 - 直接 mods/XXMI/, 不存 source/ (避免和 frameworks/ 重复 149MB)
       // 只存 original.zip 供回滚/重部署, 不生成 manifest (XXMI 不走模组 manifest 系统)
       if (isXxmiPackage) {
         modDir = dirs.gameDir
@@ -248,7 +245,7 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
           miTargetDir: null,
         }
       } else {
-        // ponytail: 普通平台下载目录结构 mods/<gameFolder>/<modNumber>/<versionString>/
+        // 普通平台下载目录结构 mods/<gameFolder>/<modNumber>/<versionString>/
         // - source/ 存解压内容
         // - <原压缩包名>.zip 存原文件 (保留原名)
         // - manifest.json 存清单
@@ -299,7 +296,6 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
     }
 
     if (isArchive) {
-      // ponytail: XXMI 用 original.<ext>, 其他保留原作者上传的原名
       const archiveName = isXxmiPackage
         ? `original${(path.extname(input.sourcePath) || '.zip').toLowerCase()}`
         : resolveArchiveFileName(input)
@@ -308,7 +304,7 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
         if (path.resolve(input.sourcePath) !== path.resolve(archivePath)) {
           await copyFileSafe(input.sourcePath, archivePath)
         }
-        // ponytail: XXMI 框架包导入 mods/XXMI/ 后, 必须同步部署到 frameworks/xxmi/,
+        // XXMI 框架包导入 mods/XXMI/ 后, 必须同步部署到 frameworks/xxmi/,
         // 否则后续 MI 模组安装会报 "XXMI EFMI 未安装"
         if (isXxmiPackage) {
           const xxmiResult = await importXxmiPackage(app, archivePath)
@@ -328,7 +324,7 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
       modRecord.importedAt = new Date().toISOString()
     }
 
-    // ponytail: XXMI 不需要 manifest (它不走模组哈希校验系统)
+    // XXMI 不需要 manifest (它不走模组哈希校验系统)
     if (!isXxmiPackage) {
       const manifest = await buildManifest(modRecord)
       modRecord.fileCount = manifest.fileCount
@@ -340,7 +336,7 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
     state.mods[modRecord.id] = modRecord
     await saveState(dirs, state)
 
-    // ponytail: XXMI 没有 manifest, computeConflictPaths 会报 ENOENT, 跳过冲突检测
+    // XXMI 没有 manifest, computeConflictPaths 会报 ENOENT, 跳过冲突检测
     if (isXxmiPackage) {
       return toSummary(modRecord, [])
     }
@@ -394,7 +390,7 @@ export async function listManagedMods(app: Electron.App, input: ListInput, modsR
 // --- 安装 ---
 
 // 二游安装策略: 复制 mod 库目录到 XXMI MI Mods 目录
-// ponytail: 不用 owners 栈/备份/冲突检测, XXMI 自己管 Mods/ 下的加载顺序
+// 不用 owners 栈/备份/冲突检测, XXMI 自己管 Mods/ 下的加载顺序
 // 同名冲突改名: <folderName> 已存在则用 <folderName>_1, _2... (用户要并存不同 mod 的场景)
 async function installToMiMods(
   app: Electron.App,
@@ -405,7 +401,7 @@ async function installToMiMods(
 ): Promise<{ ok: boolean; error?: string; mod?: ModSummary }> {
   const appBaseDir = getAppBaseDir(app)
   const miDir = getMiDirFromBase(appBaseDir, miName)
-  // ponytail: 和 getXxmiFrameworkInfo 的判断对齐: hasDll || hasCore
+  // 和 getXxmiFrameworkInfo 的判断对齐: hasDll || hasCore
   // d3d11.dll 是运行时注入 DLL, Core/<miName> 是核心代码, 两者有其一即算已安装
   const hasDll = fs.existsSync(path.join(miDir, 'd3d11.dll'))
   const hasCore = fs.existsSync(path.join(miDir, 'Core', miName))
@@ -432,7 +428,6 @@ async function installToMiMods(
     await removePath(modRecord.miTargetDir).catch(() => {})
   }
 
-  // ponytail: 内容在 libraryPath/source/, 从 source/ 复制到 MI Mods
   await copyDirectoryContents(path.join(modRecord.libraryPath, 'source'), targetDir)
 
   modRecord.installed = true
@@ -500,7 +495,6 @@ export async function installManagedMod(app: Electron.App, input: InstallInput, 
     if (shouldSkipInstallFile(file.relativePath)) continue
     const key = String(file.relativePath || '').toLowerCase()
     const targetPath = resolveGamePathTarget(input.gamePath, file.relativePath)
-    // ponytail: 内容在 libraryPath/source/
     const sourcePath = path.join(modRecord.libraryPath, 'source', ...file.relativePath.split('/'))
     const currentRecord = state.files[key]
       ? deepClone(state.files[key])
@@ -621,7 +615,7 @@ export async function deleteManagedMod(app: Electron.App, input: DeleteInput, mo
   if (!modRecord) return { ok: false, error: '模组不存在' }
   if (modRecord.installed) return { ok: false, error: '请先卸载后再删除' }
 
-  // ponytail: 清理 state.files 中该模组的所有权记录, 避免留下孤儿引用
+  // 清理 state.files 中该模组的所有权记录, 避免留下孤儿引用
   for (const key of Object.keys(state.files)) {
     const record = state.files[key]
     if (record && Array.isArray(record.owners)) {

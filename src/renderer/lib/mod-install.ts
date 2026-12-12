@@ -37,7 +37,6 @@ async function queueDownload(input: {
     gameId: input.gameId,
     game: input.gameName,
     url: token.url,
-    // ponytail: XXMI 下载保存为 original.<ext>, 其他保留原名
     fileName: isXxmi
       ? `original${(token.fileName?.match(/\.(zip|rar|7z)$/i)?.[0] || '.zip').toLowerCase()}`
       : token.fileName,
@@ -64,7 +63,7 @@ export type OneClickInstallResult = { status: "ok" | "cancelled" }
 export async function queueOneClickInstall({ detail, selectedVersionId, resolveGamePath }: OneClickInstallInput): Promise<OneClickInstallResult> {
   const { mod, versions } = detail
 
-  // ponytail: modNumber=9 是 XXMI 框架包, 走 XXMI 导入, 不走普通 mod 安装
+  // modNumber=9 是 XXMI 框架包, 走 XXMI 导入, 不走普通 mod 安装
   // API 返回 mod_number 是数字, 必须用 String() 统一类型
   if (String(mod.mod_number) === "9") {
     const result = await queueXxmiInstall({ detail, selectedVersionId })
@@ -76,7 +75,6 @@ export async function queueOneClickInstall({ detail, selectedVersionId, resolveG
   if (!gameId) throw new Error("模组缺少游戏信息")
   const gamePath = await resolveGamePath(gameId)
   if (!gamePath) return { status: "cancelled" }
-  // ponytail: 查 versionString 用于版本分层目录
   const selectedVersion = versions.find((v) => v.id === (selectedVersionId || versions[0]?.id)) || versions[0]
   const versionString = selectedVersion?.version || undefined
   const deps = (mod.dependencies || []).filter((d: ModDependencySummary) => d.dependency_type === "required" && d.mod_id)

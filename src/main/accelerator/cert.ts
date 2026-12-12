@@ -5,7 +5,7 @@ import https from 'https'
 import { execFileSync } from 'child_process'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const forge = require('node-forge')
-import { app } from 'electron'
+import { getDesktopPaths } from '../core/paths'
 import {
   CA_CERT_FILE,
   CA_KEY_FILE,
@@ -20,7 +20,7 @@ import { normalizeDomain } from './domains'
 // --- 目录 ---
 
 export function getCertDir() {
-  return path.join(app.getPath('userData'), 'certs')
+  return getDesktopPaths().certsDir
 }
 
 export function ensureCertDir() {
