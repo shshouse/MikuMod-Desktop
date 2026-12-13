@@ -77,14 +77,40 @@ export type StateLoadResult =
   | { status: 'recovered'; state: ModState }
   | { status: 'corrupted'; error: StateCorruptedError }
 
-/** 拦截 JSON 合法但结构不对的情况（例如被截断成 `{}`），否则会静默丢光记录 */
-function isPlausibleState(parsed: unknown): boolean {
+/** 拦截 JSON 合法但结构不对的情况（例如被截断成 `{}`），必须同时包含 mods 与 files 对象 */
+export function isPlausibleState(parsed: unknown): boolean {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
   const mods = (parsed as any).mods
-  if (mods !== undefined && (mods === null || typeof mods !== 'object' || Array.isArray(mods))) return false
+  if (!mods || typeof mods !== 'object' || Array.isArray(mods)) return false
   const files = (parsed as any).files
-  if (files !== undefined && (files === null || typeof files !== 'object' || Array.isArray(files))) return false
+  if (!files || typeof files !== 'object' || Array.isArray(files)) return false
   return true
+}
+
+const stateLockQueues = new Map<string, Promise<void>>()
+
+export async function withStateLock<T>(dirs: GameDirs, operation: () => Promise<T>): Promise<T> {
+  const lockKey = process.platform === 'win32'
+    ? path.resolve(dirs.statePath).toLowerCase()
+    : path.resolve(dirs.statePath)
+  const previous = stateLockQueues.get(lockKey) ?? Promise.resolve()
+
+  let releaseCurrent!: () => void
+  const current = new Promise<void>((resolve) => {
+    releaseCurrent = resolve
+  })
+  const queued = previous.then(() => current)
+  stateLockQueues.set(lockKey, queued)
+
+  await previous
+  try {
+    return await operation()
+  } finally {
+    releaseCurrent()
+    if (stateLockQueues.get(lockKey) === queued) {
+      stateLockQueues.delete(lockKey)
+    }
+  }
 }
 
 async function readStateFile(filePath: string, gameId: string, gameName: string) {

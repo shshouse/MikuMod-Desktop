@@ -3,7 +3,34 @@ import fs from 'fs'
 import fsPromises from 'fs/promises'
 import crypto from 'crypto'
 import { spawn } from 'child_process'
+import { createRequire } from 'module'
+import { path7za } from '7zip-bin'
+import { createExtractorFromFile } from 'node-unrar-js'
 import { JUNK_NAMES, ARCHIVE_EXTENSION_PATTERN } from './constants'
+
+const nodeRequire = createRequire(import.meta.url)
+
+function unpackAsarPath(targetPath: string): string {
+  return targetPath.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2')
+}
+
+function resolve7zaBinaryPath(): string {
+  return unpackAsarPath(path7za)
+}
+
+let cachedUnrarWasm: ArrayBuffer | null = null
+function loadUnrarWasmBinary(): ArrayBuffer | undefined {
+  if (cachedUnrarWasm) return cachedUnrarWasm
+  try {
+    const pkgJsonPath = nodeRequire.resolve('node-unrar-js/package.json')
+    const wasmPath = unpackAsarPath(path.join(path.dirname(pkgJsonPath), 'dist', 'js', 'unrar.wasm'))
+    const buf = fs.readFileSync(wasmPath)
+    cachedUnrarWasm = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+    return cachedUnrarWasm
+  } catch {
+    return undefined
+  }
+}
 
 // --- 路径与字符串 ---
 
@@ -164,19 +191,89 @@ function runCommand(command: string, args: string[]): Promise<void> {
   })
 }
 
+async function extractRarArchive(sourcePath: string, destDir: string) {
+  const absoluteDest = path.resolve(destDir)
+  const extractor = await createExtractorFromFile({
+    wasmBinary: loadUnrarWasmBinary(),
+    filepath: sourcePath,
+    targetPath: absoluteDest,
+    filenameTransform: (rawName: string) => {
+      const normalized = rawName.replace(/\\/g, '/').replace(/^\/+/, '')
+      const target = path.resolve(absoluteDest, ...normalized.split('/'))
+      if (target !== absoluteDest && !target.startsWith(`${absoluteDest}${path.sep}`)) {
+        throw new Error(`RAR 包含非法越界路径: ${rawName}`)
+      }
+      return normalized
+    },
+  })
+  const extracted = extractor.extract()
+  // 消费全部迭代器以触发实际解压落盘
+  for (const _file of extracted.files) {
+    // node-unrar-js ExtractorFile writes each file as the generator advances
+  }
+}
+
+async function verifyExtractedOutputNotEmpty(destDir: string) {
+  const entries = await fsPromises.readdir(destDir)
+  if (entries.length === 0) {
+    throw new Error('压缩包为空或未解压出任何文件')
+  }
+}
+
 export async function extractArchive(sourcePath: string, destDir: string) {
   await ensureDir(destDir)
+  const ext = path.extname(sourcePath).toLowerCase()
+
+  if (ext === '.rar') {
+    try {
+      await extractRarArchive(sourcePath, destDir)
+      await verifyExtractedOutputNotEmpty(destDir)
+      return
+    } catch (rarErr: any) {
+      try {
+        await runCommand('tar', ['-xf', sourcePath, '-C', destDir])
+        await verifyExtractedOutputNotEmpty(destDir)
+        return
+      } catch {
+        throw new Error(`RAR 解压失败: ${rarErr?.message || '不支持的 RAR 压缩包'}`)
+      }
+    }
+  }
+
+  // 优先使用内置 7za 处理 zip / 7z / tar / gz / tgz / xz / bz2
+  try {
+    const sevenZipExe = resolve7zaBinaryPath()
+    if (fs.existsSync(sevenZipExe)) {
+      await runCommand(sevenZipExe, ['x', '-y', `-o${destDir}`, sourcePath])
+      await verifyExtractedOutputNotEmpty(destDir)
+      return
+    }
+  } catch (sevenZipError: any) {
+    if (ext === '.7z') {
+      // 7za 失败时仍尝试系统 bsdtar 兜底，若再失败则直接汇报 7za 错误
+      try {
+        await runCommand('tar', ['-xf', sourcePath, '-C', destDir])
+        await verifyExtractedOutputNotEmpty(destDir)
+        return
+      } catch {
+        throw new Error(`7z 解压失败: ${sevenZipError?.message || '文件损坏或受密码保护'}`)
+      }
+    }
+  }
+
   try {
     await runCommand('tar', ['-xf', sourcePath, '-C', destDir])
+    await verifyExtractedOutputNotEmpty(destDir)
     return
   } catch (error: any) {
-    const ext = path.extname(sourcePath).toLowerCase()
     if (ext !== '.zip') throw new Error(`不支持的压缩包或解压失败: ${error.message}`)
   }
+
   const escapedSource = sourcePath.replace(/'/g, "''")
   const escapedDest = destDir.replace(/'/g, "''")
   const command = `Expand-Archive -LiteralPath '${escapedSource}' -DestinationPath '${escapedDest}' -Force`
   await runCommand('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command])
+  await verifyExtractedOutputNotEmpty(destDir)
 }
 
 // --- 内容根检测 ---

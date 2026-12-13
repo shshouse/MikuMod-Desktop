@@ -30,6 +30,8 @@ export interface ModRecord {
   platformModId: string | null
   platformVersionId: string | null
   modNumber: string | null
+  versionString?: string | null
+  enabled?: boolean
   lastGamePath: string | null
   // 二游 mod 走 XXMI 安装策略时, 记录实际落地目录 (<xxmiDir>/<miName>/Mods/<modName>/)
   // 用于卸载时定位; overlay 策略不用此字段 (走 owners 栈)
@@ -86,6 +88,8 @@ export interface ModSummary {
   platformModId: string | null
   platformVersionId: string | null
   modNumber: string | null
+  versionString: string | null
+  enabled: boolean
 }
 
 export interface ImportInput {
@@ -114,6 +118,14 @@ export interface UninstallInput {
   gameName: string
   modId: string
   gamePath: string
+  force?: boolean
+}
+
+export interface ToggleEnabledInput {
+  gameId: string
+  gameName: string
+  modId: string
+  enabled: boolean
 }
 
 export interface DeleteInput {

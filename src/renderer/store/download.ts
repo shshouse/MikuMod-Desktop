@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 import type { DownloadResumeData, MultiDownloadSegment } from "@/types/electron"
+import { getDownloadToken } from "@/lib/api"
 import { getDesktopSettings, persistKey } from "@/lib/desktop-config"
 import { importDownloadedMod, installManagedMod, listManagedMods, uninstallManagedMod } from "@/lib/mod-manager"
 import { logger } from "@/lib/logger"
@@ -37,6 +38,8 @@ export interface DownloadTask {
   manuallyPaused?: boolean
   // 用于版本分层目录
   versionString?: string
+  fileHash?: string
+  expiresAt?: number
 }
 
 const TASKS_STORAGE_KEY = "mikumod_desktop_download_tasks"
@@ -120,8 +123,24 @@ function normalizeResumeData(value: unknown): DownloadResumeData | undefined {
     partPath: candidate.partPath,
     url: candidate.url,
     totalLength: candidate.totalLength,
+    expectedSha256: typeof candidate.expectedSha256 === "string" ? candidate.expectedSha256 : null,
     segments,
   }
+}
+
+function isSignedDownloadUrlExpired(url: string, expiresAt?: number, nowMs = Date.now()): boolean {
+  const safetyBufferMs = 60_000
+  if (typeof expiresAt === "number" && Number.isFinite(expiresAt) && expiresAt > 0) {
+    return expiresAt * 1000 <= nowMs + safetyBufferMs
+  }
+  try {
+    const parsed = new URL(url)
+    const t = Number(parsed.searchParams.get("t"))
+    if (Number.isFinite(t) && t > 0) {
+      return t * 1000 <= nowMs + safetyBufferMs
+    }
+  } catch {}
+  return false
 }
 
 function normalizePersistedTask(task: Partial<DownloadTask>): DownloadTask {
@@ -157,6 +176,9 @@ function normalizePersistedTask(task: Partial<DownloadTask>): DownloadTask {
     installing: false,
     resumeData,
     manuallyPaused: recoverable && manuallyPaused ? true : undefined,
+    versionString: typeof task.versionString === "string" ? task.versionString : undefined,
+    fileHash: typeof task.fileHash === "string" ? task.fileHash : (resumeData?.expectedSha256 ?? undefined),
+    expiresAt: typeof task.expiresAt === "number" ? task.expiresAt : undefined,
   }
 }
 
@@ -200,7 +222,43 @@ class DownloadStore {
   private tasks: DownloadTask[] = recoverTasks()
   private listeners = new Set<() => void>()
   private lastProgressMap = new Map<string, { bytes: number; time: number }>()
+  private lastUrlRefreshMap = new Map<string, number>()
   private autoInstallQueueRunning = false
+
+  private async resumeWithFreshUrl(id: string, fallbackResumeData?: DownloadResumeData) {
+    if (typeof window === "undefined" || !window.electronAPI) return
+    const task = this.tasks.find((item) => item.id === id)
+    const resumeData = fallbackResumeData ?? task?.resumeData
+    if (!task || !resumeData) return
+
+    let nextResumeData: DownloadResumeData = {
+      ...resumeData,
+      expectedSha256: task.fileHash || resumeData.expectedSha256 || null,
+    }
+
+    if (task.platformModId && isSignedDownloadUrlExpired(nextResumeData.url, task.expiresAt)) {
+      try {
+        const fresh = await getDownloadToken(task.platformModId, task.platformVersionId)
+        const nextHash = task.fileHash || fresh.fileHash || nextResumeData.expectedSha256 || undefined
+        nextResumeData = {
+          ...nextResumeData,
+          url: fresh.url,
+          expectedSha256: nextHash ?? null,
+        }
+        this.lastUrlRefreshMap.set(id, Date.now())
+        this.updateTask(id, {
+          url: fresh.url,
+          expiresAt: fresh.expiresAt,
+          fileHash: nextHash,
+          resumeData: nextResumeData,
+        })
+      } catch (err) {
+        logger.warn("Failed to refresh expired download URL before resume", { download_id: id }, err)
+      }
+    }
+
+    await window.electronAPI.resumeDownload(id, nextResumeData)
+  }
 
   private autoResumeRecoverableTasks() {
     if (typeof window === "undefined" || !window.electronAPI) {
@@ -209,7 +267,7 @@ class DownloadStore {
 
     for (const task of this.tasks) {
       if (task.status === "paused" && task.resumeData && task.manuallyPaused !== true) {
-        void window.electronAPI.resumeDownload(task.id, task.resumeData)
+        void this.resumeWithFreshUrl(task.id, task.resumeData)
       }
     }
   }
@@ -220,6 +278,47 @@ class DownloadStore {
         const previous = this.tasks.find((item) => item.id === data.id)
         if (data.status !== "downloading") {
           this.lastProgressMap.delete(data.id)
+        }
+
+        if (
+          data.status === "error" &&
+          data.errorCode === "URL_EXPIRED" &&
+          data.resumeData &&
+          previous?.platformModId
+        ) {
+          const lastRefresh = this.lastUrlRefreshMap.get(data.id) ?? 0
+          if (Date.now() - lastRefresh > 30_000) {
+            this.lastUrlRefreshMap.set(data.id, Date.now())
+            void (async () => {
+              try {
+                const fresh = await getDownloadToken(previous.platformModId!, previous.platformVersionId)
+                const nextHash = previous.fileHash || fresh.fileHash || data.resumeData?.expectedSha256 || undefined
+                const nextResumeData: DownloadResumeData = {
+                  ...data.resumeData!,
+                  url: fresh.url,
+                  expectedSha256: nextHash ?? null,
+                }
+                this.updateTask(data.id, {
+                  status: "downloading",
+                  error: undefined,
+                  url: fresh.url,
+                  expiresAt: fresh.expiresAt,
+                  fileHash: nextHash,
+                  resumeData: nextResumeData,
+                })
+                await window.electronAPI?.resumeDownload(data.id, nextResumeData)
+                return
+              } catch (err) {
+                logger.error("Auto refresh expired download URL failed", { download_id: data.id }, err)
+                this.updateTask(data.id, {
+                  status: "error",
+                  error: "下载链接已过期且自动续签失败，请点击继续重试",
+                  resumeData: data.resumeData,
+                })
+              }
+            })()
+            return
+          }
         }
 
         this.updateTask(data.id, {
@@ -348,6 +447,8 @@ class DownloadStore {
       resumeData: task.resumeData,
       manuallyPaused: task.manuallyPaused,
       versionString: task.versionString,
+      fileHash: task.fileHash,
+      expiresAt: task.expiresAt,
     }
     this.tasks.push(newTask)
     this.emit()
@@ -363,7 +464,6 @@ class DownloadStore {
       const isXxmiDownload = String(task.modNumber) === "9" || task.gameId === XXMI_GAME_ID
       try {
         if (settings.downloadDirectory) {
-          await window.electronAPI.authorizeDirectory(settings.downloadDirectory)
           saveDir = isXxmiDownload
             ? `${settings.downloadDirectory}\\mods\\XXMI`
             : `${settings.downloadDirectory}\\mods\\${gameName}\\${versionPath}`
@@ -381,7 +481,7 @@ class DownloadStore {
           ? `${settings.downloadDirectory || "downloads"}\\mods\\XXMI`
           : `${settings.downloadDirectory || "downloads"}\\mods\\${gameName}\\${versionPath}`
       }
-      void window.electronAPI.startDownload(task.url, task.id, task.fileName, saveDir)
+      void window.electronAPI.startDownload(task.url, task.id, task.fileName, saveDir, task.fileHash)
     }
     return { added: true as const, taskId: task.id }
   }
@@ -405,7 +505,7 @@ class DownloadStore {
   resume(id: string) {
     const task = this.tasks.find((item) => item.id === id)
     this.updateTask(id, { status: "downloading", error: undefined, manuallyPaused: undefined })
-    void window.electronAPI?.resumeDownload(id, task?.resumeData)
+    void this.resumeWithFreshUrl(id, task?.resumeData)
   }
 
   cancel(id: string) {

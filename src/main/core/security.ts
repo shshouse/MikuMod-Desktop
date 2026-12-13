@@ -36,8 +36,29 @@ export function isAllowedHttpDomain(url: string) {
 }
 const authorizedBaseDirs = new Set<string>()
 
+const BLOCKED_SYSTEM_DIR_PREFIXES = [
+  'C:\\Windows',
+  'C:\\ProgramData',
+  'C:\\$Recycle.Bin',
+  'C:\\System Volume Information',
+]
+
+export function isBlockedSystemDir(dirPath: string): boolean {
+  const normalized = normalizeBaseDir(dirPath)
+  if (!normalized) return true
+  const lower = normalized.toLowerCase()
+  return BLOCKED_SYSTEM_DIR_PREFIXES.some((prefix) => {
+    const p = prefix.toLowerCase()
+    return lower === p || lower.startsWith(p + path.sep)
+  })
+}
+
 function getAuthorizedBaseDirsPath() {
   return path.join(getDesktopPaths().dataDir, 'authorized-base-dirs.json')
+}
+
+function getPersistedDesktopConfigPath() {
+  return path.join(getDesktopPaths().dataDir, 'config.json')
 }
 
 export function normalizeBaseDir(dirPath: string) {
@@ -51,10 +72,35 @@ export function loadAuthorizedBaseDirs() {
   try {
     const content = fs.readFileSync(getAuthorizedBaseDirsPath(), 'utf-8')
     const entries = JSON.parse(content)
-    if (!Array.isArray(entries)) return
-    for (const entry of entries) {
-      const normalized = normalizeBaseDir(entry)
-      if (normalized) authorizedBaseDirs.add(normalized)
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        const normalized = normalizeBaseDir(entry)
+        if (normalized && !isBlockedSystemDir(normalized)) authorizedBaseDirs.add(normalized)
+      }
+    }
+  } catch {}
+
+  // 兼容旧版保存在 config.json 中的游戏目录与下载目录（仅主进程启动时读取既有落盘配置）
+  try {
+    const rawConfig = fs.readFileSync(getPersistedDesktopConfigPath(), 'utf-8')
+    const configObj = JSON.parse(rawConfig) as Record<string, string>
+    if (configObj && typeof configObj === 'object') {
+      if (typeof configObj.mikumod_local_paths === 'string') {
+        const pathsMap = JSON.parse(configObj.mikumod_local_paths) as Record<string, unknown>
+        for (const p of Object.values(pathsMap || {})) {
+          if (typeof p === 'string') {
+            const normalized = normalizeBaseDir(p)
+            if (normalized && !isBlockedSystemDir(normalized)) authorizedBaseDirs.add(normalized)
+          }
+        }
+      }
+      if (typeof configObj.mikumod_desktop_settings === 'string') {
+        const settings = JSON.parse(configObj.mikumod_desktop_settings) as { downloadDirectory?: unknown }
+        if (typeof settings?.downloadDirectory === 'string' && settings.downloadDirectory.trim()) {
+          const normalized = normalizeBaseDir(settings.downloadDirectory)
+          if (normalized && !isBlockedSystemDir(normalized)) authorizedBaseDirs.add(normalized)
+        }
+      }
     }
   } catch {}
 }
@@ -65,7 +111,7 @@ function saveAuthorizedBaseDirs() {
 
 export function authorizeBaseDir(dirPath: string) {
   const normalized = normalizeBaseDir(dirPath)
-  if (!normalized) return null
+  if (!normalized || isBlockedSystemDir(normalized)) return null
   authorizedBaseDirs.add(normalized)
   saveAuthorizedBaseDirs()
   return normalized
@@ -78,6 +124,7 @@ function getSafeBaseDirs() {
     path.normalize(paths.dataDir),
     path.normalize(paths.modsDir),
     path.normalize(paths.backupsDir),
+    path.normalize(paths.frameworksDir),
     path.normalize(app.getPath('userData')),
     path.normalize(app.getPath('downloads')),
     path.normalize(app.getPath('temp')),

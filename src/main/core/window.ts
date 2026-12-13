@@ -8,18 +8,48 @@ import { IpcChannels } from '@shared/ipc-channels'
 let mainWindow: BrowserWindow | null = null
 let loginWindow: BrowserWindow | null = null
 
-const pendingAuthStates = new Set<string>()
+const AUTH_STATE_TTL_MS = 15 * 60 * 1000
+const pendingAuthStates = new Map<string, number>()
 
 export function getMainWindow() { return mainWindow }
 
-export function consumeAuthState(url: string): boolean {
+export function registerPendingAuthState(state: string, now = Date.now()) {
+  for (const [key, expiresAt] of pendingAuthStates) {
+    if (expiresAt <= now) pendingAuthStates.delete(key)
+  }
+  pendingAuthStates.set(state, now + AUTH_STATE_TTL_MS)
+}
+
+export function isAuthCallbackUrl(url: string): boolean {
   try {
     const urlObj = new URL(url)
-    if (!urlObj.pathname.startsWith('//auth-callback') && !urlObj.pathname.includes('auth-callback')) return false
+    if (urlObj.protocol !== 'mikumod:') return false
+    const host = urlObj.hostname.toLowerCase()
+    const cleanPath = urlObj.pathname.replace(/^\/+/, '').toLowerCase()
+    return host === 'auth-callback' || cleanPath === 'auth-callback' || cleanPath.startsWith('auth-callback/')
+  } catch {
+    return false
+  }
+}
+
+export function redactDeepLinkForLog(url: string): string {
+  try {
+    const urlObj = new URL(url)
+    return `${urlObj.protocol}//${urlObj.hostname}${urlObj.pathname}`
+  } catch {
+    return 'mikumod://<invalid>'
+  }
+}
+
+export function consumeAuthState(url: string, now = Date.now()): boolean {
+  try {
+    if (!isAuthCallbackUrl(url)) return false
+    const urlObj = new URL(url)
     const state = urlObj.searchParams.get('state')
     if (!state) return false
-    if (!pendingAuthStates.has(state)) return false
+    const expiresAt = pendingAuthStates.get(state)
     pendingAuthStates.delete(state)
+    if (!expiresAt || expiresAt <= now) return false
     return true
   } catch { return false }
 }
@@ -96,7 +126,7 @@ export function openLoginWindow(loginUrl: string) {
   }
 
   const state = crypto.randomBytes(16).toString('hex')
-  pendingAuthStates.add(state)
+  registerPendingAuthState(state)
   const urlWithState = new URL(loginUrl)
   urlWithState.searchParams.set('desktop_state', state)
   const finalUrl = urlWithState.toString()
@@ -115,12 +145,15 @@ export function openLoginWindow(loginUrl: string) {
   loginWindow.loadURL(finalUrl)
 
   const handleAuthRedirect = (event: Electron.Event, url: string) => {
-    if (url.startsWith('mikumod://auth-callback')) {
+    if (isAuthCallbackUrl(url)) {
       event.preventDefault()
       if (consumeAuthState(url) && mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(IpcChannels.deepLink, url)
       } else {
-        writeMainLog(`[Window] auth-callback rejected: invalid or missing state`)
+        writeMainLog(`[Window] auth-callback rejected: invalid or missing state (${redactDeepLinkForLog(url)})`)
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(IpcChannels.deepLink, 'mikumod://auth-error?reason=invalid_state')
+        }
       }
       loginWindow!.close()
     }

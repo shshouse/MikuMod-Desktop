@@ -135,10 +135,21 @@ export async function getDownloadToken(modId: string, versionId?: string, apiBas
   const url = new URL(`${resolveApiBase(apiBaseOverride)}/mods/${modId}/download`)
   if (versionId) url.searchParams.set('version_id', versionId)
   
-  const json = await requestJson<{ success: boolean; error?: string; data: { url: string; fileName?: string; fileSize?: number; version?: string; expiresAt?: number } }>(url.toString(), { timeoutMs: 12000 })
+  const json = await requestJson<{
+    success: boolean
+    error?: string
+    data: {
+      url: string
+      fileName?: string
+      fileSize?: number
+      fileHash?: string | null
+      version?: string
+      expiresAt?: number
+    }
+  }>(url.toString(), { timeoutMs: 12000 })
   
   if (!json.success) throw new Error(json.error || 'Failed to get download token')
-  return json.data // { url, fileName, fileSize, version, expiresAt }
+  return json.data
 }
 
 export async function fetchGames(): Promise<GameSummary[]> {

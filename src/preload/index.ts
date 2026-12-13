@@ -37,7 +37,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAppDataDir: () => ipcRenderer.invoke(IpcChannels.filesystem.getAppDataDir),
   getAppModsDir: () => ipcRenderer.invoke(IpcChannels.filesystem.getAppModsDir),
   getAppBackupsDir: () => ipcRenderer.invoke(IpcChannels.filesystem.getAppBackupsDir),
-  authorizeDirectory: (path: string) => ipcRenderer.invoke(IpcChannels.filesystem.authorizeDirectory, path),
   selectDirectory: () => ipcRenderer.invoke(IpcChannels.filesystem.selectDirectory),
   selectModFile: () => ipcRenderer.invoke(IpcChannels.filesystem.selectModFile),
   openDirectory: (path: string) => ipcRenderer.invoke(IpcChannels.filesystem.openDirectory, path),
@@ -60,7 +59,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updaterInstall: () => ipcRenderer.invoke(IpcChannels.updater.install),
   getAppVersion: () => ipcRenderer.invoke(IpcChannels.appVersion),
   onUpdaterEvent: (callback: (data: unknown) => void) => {
-    ipcRenderer.on(IpcChannels.updater.event, (_e, data) => callback(data))
+    const listener = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data)
+    ipcRenderer.on(IpcChannels.updater.event, listener)
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.updater.event, listener)
+    }
   },
 
   // 窗口控制
@@ -80,9 +83,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // 下载进度和控制
   onDownloadEvent: (callback: (data: unknown) => void) => {
-    ipcRenderer.on(IpcChannels.download.event, (_e, data) => callback(data))
+    const listener = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data)
+    ipcRenderer.on(IpcChannels.download.event, listener)
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.download.event, listener)
+    }
   },
-  startDownload: (url: string, downloadId: string, fileName: string, saveDir: string) => ipcRenderer.invoke(IpcChannels.download.start, url, downloadId, fileName, saveDir),
+  startDownload: (url: string, downloadId: string, fileName: string, saveDir: string, expectedSha256?: string | null) => ipcRenderer.invoke(IpcChannels.download.start, url, downloadId, fileName, saveDir, expectedSha256),
   pauseDownload: (id: string) => ipcRenderer.invoke(IpcChannels.download.pause, id),
   resumeDownload: (id: string, resumeData: unknown) => ipcRenderer.invoke(IpcChannels.download.resume, id, resumeData),
   cancelDownload: (id: string) => ipcRenderer.invoke(IpcChannels.download.cancel, id),

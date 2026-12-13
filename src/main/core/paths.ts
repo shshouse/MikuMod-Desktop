@@ -9,6 +9,7 @@ export interface DesktopPaths {
   modsDir: string
   backupsDir: string
   certsDir: string
+  frameworksDir: string
 }
 
 function getAppBaseDir() {
@@ -40,15 +41,18 @@ export function initializeDesktopPaths(): DesktopPaths {
   const modsDir = canWriteDirectory(preferredModsDir) ? preferredModsDir : path.join(dataDir, 'mods')
   const preferredBackupsDir = path.join(appDir, 'backups')
   const backupsDir = canWriteDirectory(preferredBackupsDir) ? preferredBackupsDir : path.join(dataDir, 'backups')
+  const preferredFrameworksDir = path.join(appDir, 'frameworks')
+  const frameworksDir = canWriteDirectory(preferredFrameworksDir) ? preferredFrameworksDir : path.join(dataDir, 'frameworks')
 
   fs.mkdirSync(dataDir, { recursive: true })
   fs.mkdirSync(logsDir, { recursive: true })
   fs.mkdirSync(modsDir, { recursive: true })
   fs.mkdirSync(backupsDir, { recursive: true })
+  fs.mkdirSync(frameworksDir, { recursive: true })
   app.setPath('userData', dataDir)
   app.setPath('logs', logsDir)
 
-  _paths = { appDir, dataDir, logsDir, modsDir, backupsDir, certsDir }
+  _paths = { appDir, dataDir, logsDir, modsDir, backupsDir, certsDir, frameworksDir }
   return _paths
 }
 

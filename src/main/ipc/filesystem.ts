@@ -2,7 +2,7 @@ import path from 'path'
 import fsPromises from 'fs/promises'
 import { ipcMain, dialog, shell } from 'electron'
 import { getMainWindow } from '../core/window'
-import { isPathAllowed, authorizeBaseDir, normalizeBaseDir } from '../core/security'
+import { isPathAllowed, authorizeBaseDir, isBlockedSystemDir } from '../core/security'
 import { getDesktopPaths } from '../core/paths'
 import { IpcChannels } from '@shared/ipc-channels'
 
@@ -14,38 +14,17 @@ export function registerFilesystemIPC() {
   ipcMain.handle(IpcChannels.filesystem.getAppModsDir, () => paths.modsDir)
   ipcMain.handle(IpcChannels.filesystem.getAppBackupsDir, () => paths.backupsDir)
 
-  const BLOCKED_DIR_PREFIXES = [
-    'C:\\Windows',
-    'C:\\Program Files',
-    'C:\\Program Files (x86)',
-    'C:\\ProgramData',
-    'C:\\$Recycle.Bin',
-    'C:\\System Volume Information',
-  ]
-
-  ipcMain.handle(IpcChannels.filesystem.authorizeDirectory, async (_e, dirPath: string) => {
-    try {
-      const normalized = normalizeBaseDir(dirPath)
-      if (!normalized) return false
-      const lower = normalized.toLowerCase()
-      if (BLOCKED_DIR_PREFIXES.some(p => lower.startsWith(p.toLowerCase()))) {
-        console.warn(`authorize-directory blocked (system path): ${normalized}`)
-        return false
-      }
-      const stat = await fsPromises.stat(normalized)
-      if (!stat.isDirectory()) return false
-      authorizeBaseDir(normalized)
-      return true
-    } catch { return false }
-  })
-
   ipcMain.handle(IpcChannels.filesystem.selectDirectory, async () => {
     try {
       const win = getMainWindow()
       const result = await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })
       if (result.canceled) return null
       const selectedPath = result.filePaths[0]
-      authorizeBaseDir(selectedPath)
+      if (isBlockedSystemDir(selectedPath)) {
+        console.warn(`select-directory blocked (system path): ${selectedPath}`)
+        return null
+      }
+      if (!authorizeBaseDir(selectedPath)) return null
       return selectedPath
     } catch (error) {
       console.error('select-directory error:', error)

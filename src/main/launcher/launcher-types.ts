@@ -35,11 +35,17 @@ export const XXMI_PLATFORM_ID = 'xxmi'
 export const XXMI_FRAMEWORKS_DIR = 'frameworks'
 export const XXMI_FRAMEWORK_DIR = 'xxmi'
 
+export function getMiModsDirFromFrameworksRoot(frameworksRootDir: string, miName: XxmiRuntimeName): string {
+  return path.join(frameworksRootDir, XXMI_FRAMEWORK_DIR, miName, 'Mods')
+}
+export function getMiDirFromFrameworksRoot(frameworksRootDir: string, miName: XxmiRuntimeName): string {
+  return path.join(frameworksRootDir, XXMI_FRAMEWORK_DIR, miName)
+}
 export function getMiModsDirFromBase(appBaseDir: string, miName: XxmiRuntimeName): string {
-  return path.join(appBaseDir, XXMI_FRAMEWORKS_DIR, XXMI_FRAMEWORK_DIR, miName, 'Mods')
+  return getMiModsDirFromFrameworksRoot(path.join(appBaseDir, XXMI_FRAMEWORKS_DIR), miName)
 }
 export function getMiDirFromBase(appBaseDir: string, miName: XxmiRuntimeName): string {
-  return path.join(appBaseDir, XXMI_FRAMEWORKS_DIR, XXMI_FRAMEWORK_DIR, miName)
+  return getMiDirFromFrameworksRoot(path.join(appBaseDir, XXMI_FRAMEWORKS_DIR), miName)
 }
 
 // --- XXMI 运行时元信息 ---

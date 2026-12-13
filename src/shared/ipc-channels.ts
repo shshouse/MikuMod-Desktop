@@ -13,7 +13,6 @@ export const IpcChannels = {
     getAppDataDir: 'get-app-data-dir',
     getAppModsDir: 'get-app-mods-dir',
     getAppBackupsDir: 'get-app-backups-dir',
-    authorizeDirectory: 'authorize-directory',
     selectDirectory: 'select-directory',
     selectModFile: 'select-mod-file',
     openDirectory: 'open-directory',

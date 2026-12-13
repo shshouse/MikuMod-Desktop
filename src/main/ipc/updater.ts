@@ -7,6 +7,8 @@ const { autoUpdater } = electronUpdater
 
 export function initAutoUpdater() {
   if (!autoUpdater) return
+  // 当前阶段 Windows 安装包无 OV/EV 代码签名证书：关闭签名发布者强制比对，依赖 latest.yml 的 SHA-512 强校验保障更新包完整性
+  ;(autoUpdater as unknown as { verifyUpdateCodeSignature?: () => Promise<string | null> }).verifyUpdateCodeSignature = () => Promise.resolve(null)
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = true
   autoUpdater.allowDowngrade = false

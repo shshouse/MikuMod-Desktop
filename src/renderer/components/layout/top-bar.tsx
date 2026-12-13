@@ -113,20 +113,33 @@ export function TopBar({
     let unmounted = false
 
     const handler = async (url: string) => {
-      if (unmounted || !url.startsWith("mikumod://auth-callback")) return
-      
+      if (unmounted) return
+
+      if (url.startsWith("mikumod://auth-error")) {
+        showToast({ message: "登录状态校验失败，请重新点击登录", type: "error" })
+        return
+      }
+
+      if (!url.startsWith("mikumod://auth-callback")) return
+
       try {
         const urlObj = new URL(url)
         const accessToken = urlObj.searchParams.get("access_token")
         const refreshToken = urlObj.searchParams.get("refresh_token")
         if (accessToken && refreshToken) {
-          await supabase.auth.setSession({
+          const { error } = await supabase.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken,
           })
+          if (error) {
+            showToast({ message: `登录恢复失败：${error.message}`, type: "error" })
+            return
+          }
+          showToast({ message: "登录成功", type: "success" })
         }
       } catch (error) {
         console.error("Auth callback error:", error)
+        showToast({ message: "登录回调解析失败，请重试", type: "error" })
       }
     }
     

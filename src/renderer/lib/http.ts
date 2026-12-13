@@ -117,8 +117,10 @@ export class HttpRequestError extends Error {
 }
 
 export async function fetchWithRetry(url: string, options: HttpRequestOptions = {}): Promise<Response> {
+  const method = (options.method || "GET").toUpperCase()
+  const isIdempotentRead = method === "GET" || method === "HEAD"
   const {
-    retries = 2,
+    retries = isIdempotentRead ? 2 : 0,
     retryDelayMs = 400,
     maxRetryDelayMs = 3000,
     retryOnStatuses = DEFAULT_RETRY_ON_STATUSES,

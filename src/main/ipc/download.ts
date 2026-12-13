@@ -18,12 +18,20 @@ function getDownloadPercent(receivedBytes: number, totalBytes: number) {
   return Math.min(100, (receivedBytes / totalBytes) * 100)
 }
 
-function startMultiDownload(url: string, downloadId: string, fileName: string, saveDir: string, resumeData?: DownloadResumeData) {
+function startMultiDownload(
+  url: string,
+  downloadId: string,
+  fileName: string,
+  saveDir: string,
+  resumeData?: DownloadResumeData,
+  expectedSha256?: string | null,
+) {
   const safeFileName = path.basename(fileName || 'download')
   const downloader = new MultiDownload({
     url,
     fileName: safeFileName,
     saveDir,
+    expectedSha256,
     resumeData,
     onProgress: ({ receivedBytes, totalBytes, percent }) => {
       emitDownloadEvent({
@@ -52,9 +60,15 @@ function startMultiDownload(url: string, downloadId: string, fileName: string, s
       activeDownloads.delete(downloadId)
       emitDownloadEvent({ id: downloadId, status: 'done', percent: 100, savePath })
     },
-    onError: (error) => {
+    onError: (error, errorCode, failedResumeData) => {
       activeDownloads.delete(downloadId)
-      emitDownloadEvent({ id: downloadId, status: 'error', error })
+      emitDownloadEvent({
+        id: downloadId,
+        status: 'error',
+        error,
+        errorCode,
+        resumeData: failedResumeData,
+      })
     },
   })
   activeDownloads.set(downloadId, downloader)
@@ -62,13 +76,13 @@ function startMultiDownload(url: string, downloadId: string, fileName: string, s
 }
 
 export function registerDownloadIPC() {
-  ipcMain.handle(IpcChannels.download.start, async (_event, url: string, downloadId: string, fileName: string, saveDir: string) => {
+  ipcMain.handle(IpcChannels.download.start, async (_event, url: string, downloadId: string, fileName: string, saveDir: string, expectedSha256?: string | null) => {
     try {
       if (!isAllowedHttpDomain(url)) throw new Error('下载地址不在允许列表中')
       if (saveDir && !isPathAllowed(saveDir)) throw new Error('下载目录不在允许列表中')
       const defaultDir = path.join(app.getPath('downloads'), 'MikuMod')
       const finalSaveDir = saveDir || defaultDir
-      startMultiDownload(url, downloadId, fileName, finalSaveDir)
+      startMultiDownload(url, downloadId, fileName, finalSaveDir, undefined, expectedSha256)
     } catch (error: any) {
       emitDownloadEvent({ id: downloadId, status: 'error', error: error?.message || '下载启动失败' })
     }
@@ -87,7 +101,7 @@ export function registerDownloadIPC() {
       if (!isPathAllowed(resumeData.path) || !isPathAllowed(resumeData.partPath)) throw new Error('恢复下载路径不在允许列表中')
       const fileName = path.basename(resumeData.path)
       const saveDir = path.dirname(resumeData.path)
-      startMultiDownload(resumeData.url, downloadId, fileName, saveDir, resumeData)
+      startMultiDownload(resumeData.url, downloadId, fileName, saveDir, resumeData, resumeData.expectedSha256)
     } catch (error: any) {
       emitDownloadEvent({ id: downloadId, status: 'error', error: error?.message || '下载恢复失败' })
     }

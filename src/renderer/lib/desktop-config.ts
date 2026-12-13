@@ -98,7 +98,7 @@ function readJson<T>(key: string, fallback: T): T {
 
 export function getDesktopSettings(): DesktopSettings {
   const settings = readJson(SETTINGS_KEY, DEFAULT_SETTINGS)
-  if (settings.downloadDirectory || LEGACY_DEFAULT_DOWNLOAD_DIRECTORIES.has(settings.downloadDirectory)) {
+  if (LEGACY_DEFAULT_DOWNLOAD_DIRECTORIES.has(settings.downloadDirectory)) {
     return { ...settings, downloadDirectory: "" }
   }
 
@@ -141,9 +141,4 @@ export function saveLocalGamePaths(paths: Record<string, string>) {
   const json = JSON.stringify(paths)
   window.localStorage.setItem(GAME_PATHS_KEY, json)
   persistKey(GAME_PATHS_KEY, json)
-  for (const localPath of Object.values(paths)) {
-    if (localPath) {
-      void window.electronAPI?.authorizeDirectory?.(localPath)
-    }
-  }
 }

@@ -4,12 +4,15 @@ export interface MultiDownloadSegment {
   received: number
 }
 
+export type DownloadErrorCode = 'URL_EXPIRED' | 'HASH_MISMATCH'
+
 export interface DownloadResumeData {
   version: 2
   path: string
   partPath: string
   url: string
   totalLength: number
+  expectedSha256?: string | null
   segments: MultiDownloadSegment[]
 }
 
@@ -21,6 +24,7 @@ export interface DownloadEvent {
   percent?: number
   savePath?: string
   error?: string
+  errorCode?: DownloadErrorCode
   resumeData?: DownloadResumeData
 }
 

@@ -3,7 +3,7 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { initializeDesktopPaths, getDesktopPaths } from './core/paths'
 import { loadAuthorizedBaseDirs, isPathAllowed, isAllowedHttpDomain } from './core/security'
 import { getRequestIdFromHeaders, newRequestId, writeStructuredLog } from './core/logger'
-import { createMainWindow, getMainWindow, openLoginWindow, consumeAuthState } from './core/window'
+import { createMainWindow, getMainWindow, openLoginWindow, consumeAuthState, isAuthCallbackUrl, redactDeepLinkForLog } from './core/window'
 import { registerAcceleratorIPC, cleanupOnExit } from './accelerator/ipc'
 import { registerFilesystemIPC } from './ipc/filesystem'
 import { registerDownloadIPC } from './ipc/download'
@@ -171,6 +171,9 @@ function registerXxmiIPC() {
 
   ipcMain.handle(IpcChannels.xxmi.writeGameFolder, async (_e, gameName: string, gameFolderPath: string) => {
     try {
+      if (!isPathAllowed(gameFolderPath)) {
+        return { success: false, error: '游戏目录不在允许列表中，请先通过目录选择框选定游戏路径' }
+      }
       return await writeGameFolderToConfig(app, gameName, gameFolderPath)
     } catch (error: any) {
       console.error('xxmi-write-game-folder error:', error)
@@ -189,6 +192,9 @@ function registerXxmiIPC() {
 
   ipcMain.handle(IpcChannels.xxmi.launchGame, async (_e, gameName: string, gameExePath?: string) => {
     try {
+      if (gameExePath && !isPathAllowed(gameExePath)) {
+        return { success: false, error: '游戏路径不在允许列表中' }
+      }
       return await launchGameWithXxmi(app, gameName, gameExePath)
     } catch (error: any) {
       console.error('xxmi-launch-game error:', error)
@@ -226,6 +232,9 @@ function registerXxmiIPC() {
 
   ipcMain.handle(IpcChannels.xxmi.createShortcut, async (_e, gameName: string, miName: string, gameExePath: string) => {
     try {
+      if (!gameExePath || !isPathAllowed(gameExePath)) {
+        return { success: false, shortcutPath: null, error: '游戏路径不在允许列表中' }
+      }
       return await createGameShortcut(app, gameName, miName as any, gameExePath)
     } catch (error: any) {
       console.error('xxmi-create-shortcut error:', error)
@@ -263,9 +272,10 @@ app.whenReady().then(() => {
   const deepLinkArg = process.argv.find(arg => arg.startsWith('mikumod://'))
   if (deepLinkArg && win) {
     win.webContents.once('did-finish-load', () => {
-      if (deepLinkArg.startsWith('mikumod://auth-callback')) {
+      if (isAuthCallbackUrl(deepLinkArg)) {
         if (!consumeAuthState(deepLinkArg)) {
-          writeStructuredLog('warn', 'deep-link auth-callback rejected: invalid state', { url: deepLinkArg })
+          writeStructuredLog('warn', 'deep-link auth-callback rejected: invalid state', { target: redactDeepLinkForLog(deepLinkArg) })
+          win.webContents.send(IpcChannels.deepLink, 'mikumod://auth-error?reason=invalid_state')
           return
         }
       }
@@ -288,9 +298,10 @@ app.on('second-instance', (_event, argv) => {
       win.focus()
       const deepLinkUrl = argv.find(arg => arg.startsWith('mikumod://'))
       if (deepLinkUrl) {
-        if (deepLinkUrl.startsWith('mikumod://auth-callback')) {
+        if (isAuthCallbackUrl(deepLinkUrl)) {
           if (!consumeAuthState(deepLinkUrl)) {
-            writeStructuredLog('warn', 'second-instance auth-callback rejected: invalid state', { url: deepLinkUrl })
+            writeStructuredLog('warn', 'second-instance auth-callback rejected: invalid state', { target: redactDeepLinkForLog(deepLinkUrl) })
+            win.webContents.send(IpcChannels.deepLink, 'mikumod://auth-error?reason=invalid_state')
             return
           }
         }

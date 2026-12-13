@@ -11,6 +11,7 @@ import type {
 } from "@/lib/mod-manager"
 
 import type {
+  DownloadErrorCode,
   DownloadResumeData,
   MultiDownloadSegment,
   AcceleratorProxyMode,
@@ -19,6 +20,7 @@ import type {
 } from '@shared/electron-api'
 
 export type {
+  DownloadErrorCode,
   DownloadResumeData,
   MultiDownloadSegment,
   AcceleratorProxyMode,
@@ -31,7 +33,6 @@ export interface ElectronAPI {
   getAppDataDir: () => Promise<string>
   getAppModsDir: () => Promise<string>
   getAppBackupsDir: () => Promise<string>
-  authorizeDirectory: (path: string) => Promise<boolean>
   selectDirectory: () => Promise<string | null>
   selectModFile: () => Promise<string | null>
   openDirectory: (path: string) => Promise<void>
@@ -50,7 +51,7 @@ export interface ElectronAPI {
   updaterDownload: () => Promise<boolean>
   updaterInstall: () => void
   getAppVersion: () => Promise<string>
-  onUpdaterEvent: (callback: (data: { type: string; info?: UpdaterInfo; progress?: UpdaterProgress; error?: string }) => void) => void
+  onUpdaterEvent: (callback: (data: { type: string; info?: UpdaterInfo; progress?: UpdaterProgress; error?: string }) => void) => () => void
 
   minimize: () => Promise<void>
   maximize: () => Promise<void>
@@ -65,9 +66,10 @@ export interface ElectronAPI {
     percent?: number
     savePath?: string
     error?: string
+    errorCode?: DownloadErrorCode
     resumeData?: DownloadResumeData
-  }) => void) => void
-  startDownload: (url: string, downloadId: string, fileName?: string, saveDir?: string) => Promise<void>
+  }) => void) => () => void
+  startDownload: (url: string, downloadId: string, fileName?: string, saveDir?: string, expectedSha256?: string | null) => Promise<void>
   pauseDownload: (id: string) => Promise<void>
   resumeDownload: (id: string, resumeData?: DownloadResumeData) => Promise<void>
   cancelDownload: (id: string) => Promise<void>

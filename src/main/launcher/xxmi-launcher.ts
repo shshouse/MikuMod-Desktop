@@ -3,6 +3,7 @@ import fs from 'fs'
 import fsPromises from 'fs/promises'
 import { spawn } from 'child_process'
 import { shell } from 'electron'
+import { getDesktopPaths } from '../core/paths'
 import { getAppBaseDir } from '../mod-manager/state'
 import { ensureDir, pathExists, copyFileSafe, copyDirectoryContents, removePath, extractArchive, resolveContentRoot, createId } from '../mod-manager/utils'
 import {
@@ -21,8 +22,16 @@ import {
 
 // --- 路径计算 ---
 
+export function resolveFrameworksRootDir(app: Electron.App): string {
+  try {
+    return getDesktopPaths().frameworksDir
+  } catch {
+    return path.join(getAppBaseDir(app), XXMI_FRAMEWORKS_DIR)
+  }
+}
+
 function getFrameworksDir(app: Electron.App): string {
-  return path.join(getAppBaseDir(app), XXMI_FRAMEWORKS_DIR)
+  return resolveFrameworksRootDir(app)
 }
 
 function getXxmiDir(app: Electron.App): string {
@@ -241,17 +250,20 @@ export async function importXxmiPackage(
     const contentRoot = await resolveContentRoot(tempExtractDir)
     await copyDirectoryContents(contentRoot, tempSourceDir)
 
+    const hasLauncherExe = await pathExists(path.join(tempSourceDir, 'Resources', 'Bin', XXMI_LAUNCHER_EXE))
     const hasConfig = await pathExists(path.join(tempSourceDir, 'XXMI Launcher Config.json'))
     const hasMiDir = await Promise.all(
       XXMI_MI_RUNTIME_NAMES.map(mi => pathExists(path.join(tempSourceDir, mi)))
     )
-    if (!hasConfig && !hasMiDir.some(Boolean)) {
+    if (!hasLauncherExe || (!hasConfig && !hasMiDir.some(Boolean))) {
       return {
         success: false,
         launcherPath: null,
         version: null,
         importedMiNames: [],
-        error: `压缩包中未找到 XXMI 便携包标识 (XXMI Launcher Config.json 或 MI 目录), 请确认这是 XXMI 便携包`,
+        error: !hasLauncherExe
+          ? `压缩包中缺少核心程序 Resources/Bin/${XXMI_LAUNCHER_EXE}，请导入完整的 XXMI 便携包`
+          : `压缩包中未找到 XXMI 便携包标识 (XXMI Launcher Config.json 或 MI 目录), 请确认这是 XXMI 便携包`,
       }
     }
 

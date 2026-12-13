@@ -16,6 +16,8 @@ export default defineConfig({
           'electron',
           'electron-updater',
           'node-forge',
+          '7zip-bin',
+          'node-unrar-js',
         ],
       },
     },

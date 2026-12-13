@@ -42,6 +42,8 @@ async function queueDownload(input: {
       : token.fileName,
     archiveFileName: token.fileName,
     size: formatSize(token.fileSize),
+    fileHash: token.fileHash ?? undefined,
+    expiresAt: token.expiresAt,
     platformModId,
     platformVersionId: input.versionId,
     modNumber: input.modNumber ? String(input.modNumber) : undefined,

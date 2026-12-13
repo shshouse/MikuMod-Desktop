@@ -49,14 +49,6 @@ function App() {
       .catch(() => setPlatformGames([]))
   }, [])
 
-  useEffect(() => {
-    for (const localPath of Object.values(localPaths)) {
-      if (localPath) {
-        void window.electronAPI?.authorizeDirectory?.(localPath)
-      }
-    }
-  }, [localPaths])
-
   const persistPaths = useCallback((nextPaths: Record<string, string>) => {
     setLocalPaths(nextPaths)
     saveLocalGamePaths(nextPaths)
