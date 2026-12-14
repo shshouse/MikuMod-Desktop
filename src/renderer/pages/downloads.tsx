@@ -102,7 +102,7 @@ export function DownloadsPage() {
                         <Pause className="w-4 h-4" />
                       </Button>
                     ) : null}
-                    {download.status === "paused" ? (
+                    {(download.status === "paused" || (download.status === "error" && Boolean(download.resumeData))) ? (
                       <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground" onClick={() => store.resume(download.id)}>
                         <Play className="w-4 h-4" />
                       </Button>

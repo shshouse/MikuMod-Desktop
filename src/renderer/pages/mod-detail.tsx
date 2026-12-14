@@ -491,7 +491,10 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
             {/* Game chip */}
             <button
               className="inline-flex items-center gap-2 px-3 py-1.5 bg-muted rounded-lg text-xs text-foreground hover:text-blue-400 transition-colors"
-              onClick={() => mod.game?.game_number && onNavigate(`game:${mod.game.game_number}`)}
+              onClick={() => {
+                const gid = mod.game?.id || mod.game_id
+                if (gid) onNavigate(`game:${gid}`)
+              }}
             >
               <span className="text-xs font-medium text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded">
                 {mod.game?.name || "未知游戏"}

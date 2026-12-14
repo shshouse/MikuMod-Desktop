@@ -136,10 +136,20 @@ export function openLoginWindow(loginUrl: string) {
     parent: mainWindow!,
     modal: true,
     resizable: false, minimizable: false, maximizable: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      partition: 'login-ephemeral',
+    },
     backgroundColor: '#09090b',
     title: 'MikuMod 登录',
     autoHideMenuBar: true,
+  })
+
+  loginWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedExternalUrl(url)) shell.openExternal(url).catch(() => {})
+    else console.warn(`setWindowOpenHandler blocked: ${url}`)
+    return { action: 'deny' }
   })
 
   loginWindow.loadURL(finalUrl)

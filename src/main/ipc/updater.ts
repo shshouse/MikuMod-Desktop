@@ -28,10 +28,12 @@ export function initAutoUpdater() {
 
 export function registerUpdaterIPC() {
   ipcMain.handle(IpcChannels.updater.check, async () => {
-    if (!autoUpdater) return { available: false, reason: 'updater-not-available' }
+    if (!autoUpdater || !app.isPackaged) return { available: false, reason: 'updater-not-available' }
     try {
       const result = await autoUpdater.checkForUpdates()
-      return { available: !!result?.updateInfo, info: result?.updateInfo }
+      if (!result) return { available: false, reason: 'updater-not-available' }
+      const isAvailable = Boolean((result as { isUpdateAvailable?: boolean }).isUpdateAvailable ?? (result.updateInfo?.version && result.updateInfo.version !== app.getVersion()))
+      return { available: isAvailable, info: result.updateInfo }
     } catch (err: any) { return { available: false, reason: err?.message || String(err) } }
   })
 

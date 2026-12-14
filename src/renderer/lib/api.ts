@@ -142,14 +142,19 @@ export async function fetchModsByGame(gameId: string, params: { page?: number; l
   const json = await requestJson<{
     success: boolean
     error?: string
-    data: { data?: SearchModSummary[]; count?: number }
+    data: { data?: SearchModSummary[]; count?: number; total?: number }
   }>(url.toString(), { timeoutMs: 12000 })
 
   if (!json.success) throw new Error(json.error || 'Failed to fetch game mods')
   const mods = Array.isArray(json.data?.data) ? json.data.data : []
+  const resolvedTotal = typeof json.data?.total === 'number'
+    ? json.data.total
+    : typeof json.data?.count === 'number'
+      ? json.data.count
+      : mods.length
   return {
     mods,
-    total: typeof json.data?.count === 'number' ? json.data.count : mods.length,
+    total: resolvedTotal,
   }
 }
 
@@ -162,6 +167,7 @@ export async function getDownloadToken(modId: string, versionId?: string, apiBas
     error?: string
     data: {
       url: string
+      versionId?: string
       fileName?: string
       fileSize?: number
       fileHash?: string | null

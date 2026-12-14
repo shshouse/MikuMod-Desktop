@@ -45,9 +45,9 @@ async function queueDownload(input: {
     fileHash: token.fileHash ?? undefined,
     expiresAt: token.expiresAt,
     platformModId,
-    platformVersionId: input.versionId,
+    platformVersionId: input.versionId || token.versionId,
     modNumber: input.modNumber ? String(input.modNumber) : undefined,
-    versionString: input.versionString,
+    versionString: input.versionString || token.version,
     autoInstallGamePath: saveDirMarker,
     autoInstallAfterTaskIds: input.autoInstallAfterTaskIds,
   })
