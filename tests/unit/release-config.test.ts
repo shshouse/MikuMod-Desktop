@@ -5,6 +5,15 @@ import path from 'node:path'
 const config = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'))
 
 describe('桌面正式版构建配置', () => {
+  it('首个正式版版本号锁定为 0.0.1，Windows 启动级别收敛为 asInvoker 并解包解压引擎', () => {
+    expect(config.version).toBe('0.0.1')
+    expect(config.build.win.requestedExecutionLevel).toBe('asInvoker')
+    expect(config.build.asarUnpack).toEqual([
+      '**/node_modules/7zip-bin/**/*',
+      '**/node_modules/node-unrar-js/**/*',
+    ])
+  })
+
   it('使用不带通道的统一更新根目录', () => {
     expect(config.build.publish).toEqual([{
       provider: 'generic',

@@ -61,6 +61,8 @@ export interface SearchModSummary {
   media?: ModMediaSummary | null
   source_info?: ModSourceInfoSummary | null
   download_count?: number
+  latest_version?: string | null
+  latest_version_id?: string | null
   created_at?: string | null
   tags?: string[] | null
 }
@@ -129,6 +131,26 @@ export async function fetchMods(params: { q?: string; page?: number; limit?: num
   
   if (!json.success) throw new Error(json.error || 'Failed to fetch mods')
   return json.data // { mods, total }
+}
+
+export async function fetchModsByGame(gameId: string, params: { page?: number; limit?: number } = {}): Promise<FetchModsResponse> {
+  const url = new URL(`${getApiBase()}/content/mods`)
+  url.searchParams.set('game_id', gameId)
+  url.searchParams.set('page', String(params.page ?? 1))
+  url.searchParams.set('limit', String(params.limit ?? 100))
+
+  const json = await requestJson<{
+    success: boolean
+    error?: string
+    data: { data?: SearchModSummary[]; count?: number }
+  }>(url.toString(), { timeoutMs: 12000 })
+
+  if (!json.success) throw new Error(json.error || 'Failed to fetch game mods')
+  const mods = Array.isArray(json.data?.data) ? json.data.data : []
+  return {
+    mods,
+    total: typeof json.data?.count === 'number' ? json.data.count : mods.length,
+  }
 }
 
 export async function getDownloadToken(modId: string, versionId?: string, apiBaseOverride?: string) {

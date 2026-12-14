@@ -37,6 +37,7 @@ export const IpcChannels = {
     importDownload: 'managed-mods-import-download',
     install: 'managed-mods-install',
     uninstall: 'managed-mods-uninstall',
+    toggleEnabled: 'managed-mods-toggle-enabled',
     delete: 'managed-mods-delete',
     resetState: 'managed-mods-reset-state',
   },

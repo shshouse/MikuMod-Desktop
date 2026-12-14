@@ -1,9 +1,9 @@
 import { getErrorMessage } from "@/lib/error"
-import { AlertTriangle, Archive, CheckCircle2, ExternalLink, FolderDown, FolderOpen, Gamepad2, Loader2, Package, Play, Plus, RefreshCw, Trash2, TrendingUp } from "lucide-react"
+import { AlertTriangle, Archive, ArrowUpCircle, CheckCircle2, ExternalLink, FolderDown, FolderOpen, Gamepad2, Loader2, Package, Play, Plus, Power, RefreshCw, Trash2, TrendingUp } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { fetchMods } from "@/lib/api"
-import { importExternalMod, installManagedMod, listManagedMods, uninstallManagedMod, deleteManagedMod, resetManagedModState } from "@/lib/mod-manager"
+import { fetchModsByGame } from "@/lib/api"
+import { importExternalMod, installManagedMod, listManagedMods, uninstallManagedMod, toggleManagedModEnabled, deleteManagedMod, resetManagedModState } from "@/lib/mod-manager"
 import type { ManagedModSummary } from "@/lib/mod-manager"
 import { queueOneClickInstallByModNumber, showOneClickInstallError } from "@/lib/mod-install"
 import { showConfirm } from "@/lib/confirm"
@@ -21,24 +21,45 @@ interface GameModManagerPageProps {
 interface PlatformLibraryMod {
   id: string
   title: string
-  mod_number?: string
+  mod_number?: string | number
   game?: {
     id?: string
-  }
+  } | null
   game_id?: string
   author?: {
-    username?: string
-  }
+    username?: string | null
+  } | null
   media?: {
     thumbnail_url?: string | null
   } | null
   download_count?: number
-  tags?: string[]
+  latest_version?: string | null
+  latest_version_id?: string | null
+  tags?: string[] | null
 }
 
 type NoticeTone = "default" | "success" | "error"
-const PLATFORM_MOD_PAGE_SIZE = 48
-const PLATFORM_MOD_MAX_PAGES = 5
+const PLATFORM_MOD_PAGE_SIZE = 100
+
+function isXxmiManagedGameName(name: string): boolean {
+  const lower = String(name || "").toLowerCase()
+  if (!lower) return false
+  return (
+    lower.includes("endfield") ||
+    lower.includes("终末地") ||
+    lower.includes("genshin") ||
+    lower.includes("原神") ||
+    lower.includes("star rail") ||
+    lower.includes("星穹铁道") ||
+    lower.includes("星铁") ||
+    lower.includes("wuthering") ||
+    lower.includes("鸣潮") ||
+    lower.includes("zenless") ||
+    lower.includes("绝区零") ||
+    lower.includes("honkai impact") ||
+    lower.includes("崩坏3")
+  )
+}
 
 function formatDate(value?: string | null) {
   if (!value) {
@@ -101,26 +122,19 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
   useEffect(() => {
     let isActive = true
 
-    setIsLoading(true)
-    async function loadPlatformMods() {
-      const matched: PlatformLibraryMod[] = []
-
-      for (let page = 0; page < PLATFORM_MOD_MAX_PAGES; page += 1) {
-        const data = await fetchMods({ page, limit: PLATFORM_MOD_PAGE_SIZE })
-        const all = ((data as { mods?: PlatformLibraryMod[] }).mods || [])
-        matched.push(...all.filter((mod) => mod.game?.id === gameId || mod.game_id === gameId))
-        if (all.length < PLATFORM_MOD_PAGE_SIZE || data.total <= (page + 1) * PLATFORM_MOD_PAGE_SIZE) {
-          break
-        }
+    if (gameId.startsWith("custom:")) {
+      setMods([])
+      setIsLoading(false)
+      return () => {
+        isActive = false
       }
-
-      return matched
     }
 
-    loadPlatformMods()
-      .then((filtered) => {
+    setIsLoading(true)
+    fetchModsByGame(gameId, { page: 1, limit: PLATFORM_MOD_PAGE_SIZE })
+      .then((res) => {
         if (!isActive) return
-        setMods(filtered)
+        setMods(res.mods as PlatformLibraryMod[])
       })
       .catch((error) => {
         if (!isActive) return
@@ -140,10 +154,34 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
     void loadManagedMods()
   }, [loadManagedMods])
 
+  const isXxmiGame = useMemo(() => isXxmiManagedGameName(gameName), [gameName])
+  const platformById = useMemo(() => new Map(mods.map((m) => [m.id, m])), [mods])
+  const platformByNumber = useMemo(() => new Map(mods.filter((m) => m.mod_number !== undefined && m.mod_number !== null).map((m) => [String(m.mod_number), m])), [mods])
   const installedManagedMods = useMemo(() => managedMods.filter((item) => item.installed), [managedMods])
   const availableManagedMods = useMemo(() => managedMods.filter((item) => !item.installed), [managedMods])
   const managedByPlatformId = useMemo(() => new Map(managedMods.filter((item) => item.platformModId).map((item) => [item.platformModId!, item])), [managedMods])
   const managedByModNumber = useMemo(() => new Map(managedMods.filter((item) => item.modNumber).map((item) => [String(item.modNumber), item])), [managedMods])
+
+  const getRemotePlatformMod = useCallback((localMod: ManagedModSummary): PlatformLibraryMod | undefined => {
+    if (localMod.platformModId && platformById.has(localMod.platformModId)) {
+      return platformById.get(localMod.platformModId)
+    }
+    if (localMod.modNumber && platformByNumber.has(String(localMod.modNumber))) {
+      return platformByNumber.get(String(localMod.modNumber))
+    }
+    return undefined
+  }, [platformById, platformByNumber])
+
+  const hasAvailableUpdate = useCallback((localMod: ManagedModSummary, remote?: PlatformLibraryMod): boolean => {
+    if (!remote) return false
+    if (remote.latest_version_id && localMod.platformVersionId) {
+      return remote.latest_version_id !== localMod.platformVersionId
+    }
+    if (remote.latest_version && localMod.versionString) {
+      return remote.latest_version !== localMod.versionString
+    }
+    return false
+  }, [])
   const installedTaskSignature = useMemo(() => downloadTasks
     .filter((task) => task.installed && ((task.gameId && task.gameId === gameId) || task.game === gameName))
     .map((task) => `${task.id}:${task.managedModId || ""}:${task.platformModId || ""}:${task.platformVersionId || ""}`)
@@ -158,7 +196,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
     return managedByPlatformId.get(mod.id) || (mod.mod_number ? managedByModNumber.get(String(mod.mod_number)) : undefined)
   }
 
-  const openModDetail = (modNumber: string) => {
+  const openModDetail = (modNumber: string | number) => {
     onNavigate(`mod:${modNumber}`)
   }
 
@@ -266,8 +304,8 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
     }
   }
 
-  const handleUninstallManaged = async (modId: string) => {
-    if (!localPath) {
+  const handleUninstallManaged = async (modId: string, force = false) => {
+    if (!localPath && !isXxmiGame) {
       await onSetPath(gameId)
       setNotice({ tone: "default", text: "请先设置游戏目录后再卸载模组" })
       return
@@ -279,11 +317,29 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
         gameId,
         gameName,
         modId,
-        gamePath: localPath,
+        gamePath: localPath || "",
+        force,
       })
 
       if (!result.ok) {
-        setNotice({ tone: "error", text: result.error || "卸载失败" })
+        const errText = result.error || "卸载失败"
+        const canForceRecover =
+          !force &&
+          (errText.includes("已被外部修改") || errText.includes("已丢失") || errText.includes("恢复源文件缺失"))
+        if (canForceRecover) {
+          setBusyAction(null)
+          const confirmed = await showConfirm({
+            title: "检测到游戏文件变更",
+            message: `${errText}\n\n这通常是因为游戏官方更新覆盖了模组文件。是否强制解除该模组记录并保留已被游戏更新的文件？`,
+            confirmText: "强制清理并卸载",
+            cancelText: "取消",
+          })
+          if (confirmed) {
+            await handleUninstallManaged(modId, true)
+          }
+          return
+        }
+        setNotice({ tone: "error", text: errText })
         return
       }
 
@@ -291,6 +347,29 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
       setNotice({ tone: "success", text: `卸载完成，已恢复 ${result.restoredPaths} 个路径` })
     } catch (error) {
       setNotice({ tone: "error", text: getErrorMessage(error, "卸载失败") })
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleToggleEnabled = async (mod: ManagedModSummary) => {
+    const nextEnabled = mod.enabled === false
+    setBusyAction(`toggle:${mod.id}`)
+    try {
+      const result = await toggleManagedModEnabled({
+        gameId,
+        gameName,
+        modId: mod.id,
+        enabled: nextEnabled,
+      })
+      if (!result.ok) {
+        setNotice({ tone: "error", text: result.error || "切换模组状态失败" })
+        return
+      }
+      await loadManagedMods()
+      setNotice({ tone: "success", text: nextEnabled ? `已启用「${mod.name}」` : `已临时禁用「${mod.name}」` })
+    } catch (error) {
+      setNotice({ tone: "error", text: getErrorMessage(error, "切换模组状态失败") })
     } finally {
       setBusyAction(null)
     }
@@ -482,13 +561,30 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
                 {managedMods.map((mod) => {
                   const isInstalling = busyAction === `install:${mod.id}`
                   const isUninstalling = busyAction === `uninstall:${mod.id}`
+                  const isToggling = busyAction === `toggle:${mod.id}`
                   const isDeleting = busyAction === `delete:${mod.id}`
+                  const isBusy = isInstalling || isUninstalling || isToggling || isDeleting
+                  const remoteMod = getRemotePlatformMod(mod)
+                  const updateReady = hasAvailableUpdate(mod, remoteMod)
+                  const isEnabled = mod.installed && mod.enabled !== false
 
                   return (
                     <div key={mod.id} className="rounded-2xl border border-border bg-card p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <h4 className="text-sm font-semibold text-foreground/90">{mod.name}</h4>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="text-sm font-semibold text-foreground/90">{mod.name}</h4>
+                            {mod.versionString ? (
+                              <span className="text-[11px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
+                                v{mod.versionString}
+                              </span>
+                            ) : null}
+                            {updateReady && remoteMod?.latest_version ? (
+                              <span className="text-[11px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400">
+                                可更新至 v{remoteMod.latest_version}
+                              </span>
+                            ) : null}
+                          </div>
                           <p className="text-xs text-muted-foreground mt-1">
                             来源 {mod.sourceType === "archive" ? "压缩包" : mod.sourceType === "folder" ? "文件夹" : "MikuMod 下载"}
                             <span className="mx-2 text-border">/</span>
@@ -497,8 +593,14 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
                             导入于 {formatDate(mod.importedAt)}
                           </p>
                         </div>
-                        <div className={`text-xs px-2 py-1 rounded-full ${mod.installed ? "bg-green-500/10 text-green-400" : "bg-secondary text-secondary-foreground"}`}>
-                          {mod.installed ? "已安装" : "未安装"}
+                        <div className={`text-xs px-2 py-1 rounded-full shrink-0 ${
+                          !mod.installed
+                            ? "bg-secondary text-secondary-foreground"
+                            : isEnabled
+                              ? "bg-green-500/10 text-green-400"
+                              : "bg-amber-500/15 text-amber-400"
+                        }`}>
+                          {!mod.installed ? "未安装" : isEnabled ? "已启用" : "已禁用"}
                         </div>
                       </div>
 
@@ -514,6 +616,18 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
 
                       <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
                         <span className="truncate" title={mod.libraryPath}>{mod.libraryPath}</span>
+                        {updateReady && remoteMod ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-xs border-blue-500/40 text-blue-400 hover:text-blue-300 shrink-0"
+                            onClick={() => void queueInstall(remoteMod)}
+                            disabled={isBusy}
+                          >
+                            <ArrowUpCircle className="w-3.5 h-3.5" />
+                            一键更新
+                          </Button>
+                        ) : null}
                       </div>
 
                       <div className="grid grid-cols-3 gap-2">
@@ -521,24 +635,35 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
                           <FolderOpen className="w-4 h-4" />
                           打开库目录
                         </Button>
-                        {mod.installed ? (
-                          <Button size="sm" variant="outline" className="h-8" onClick={() => void handleInstallManaged(mod.id)} disabled={!localPath || isInstalling || isUninstalling || isDeleting}>
+                        {mod.installed && isXxmiGame ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8"
+                            onClick={() => void handleToggleEnabled(mod)}
+                            disabled={isBusy}
+                          >
+                            {isToggling ? <Loader2 className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />}
+                            {isEnabled ? "临时禁用" : "启用"}
+                          </Button>
+                        ) : mod.installed ? (
+                          <Button size="sm" variant="outline" className="h-8" onClick={() => void handleInstallManaged(mod.id)} disabled={(!localPath && !isXxmiGame) || isBusy}>
                             {isInstalling ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                             重新安装
                           </Button>
                         ) : (
-                          <Button size="sm" className="h-8" onClick={() => void handleInstallManaged(mod.id)} disabled={!localPath || isInstalling || isUninstalling || isDeleting}>
+                          <Button size="sm" className="h-8" onClick={() => void handleInstallManaged(mod.id)} disabled={(!localPath && !isXxmiGame) || isBusy}>
                             {isInstalling ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                             安装
                           </Button>
                         )}
                         {mod.installed ? (
-                          <Button size="sm" variant="outline" className="h-8 text-destructive hover:text-destructive" onClick={() => void handleUninstallManaged(mod.id)} disabled={!localPath || isInstalling || isUninstalling || isDeleting}>
+                          <Button size="sm" variant="outline" className="h-8 text-destructive hover:text-destructive" onClick={() => void handleUninstallManaged(mod.id)} disabled={(!localPath && !isXxmiGame) || isBusy}>
                             {isUninstalling ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                             卸载
                           </Button>
                         ) : (
-                          <Button size="sm" variant="outline" className="h-8 text-destructive hover:text-destructive" onClick={() => void handleDeleteManaged(mod.id)} disabled={isInstalling || isUninstalling || isDeleting}>
+                          <Button size="sm" variant="outline" className="h-8 text-destructive hover:text-destructive" onClick={() => void handleDeleteManaged(mod.id)} disabled={isBusy}>
                             {isDeleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                             删除
                           </Button>

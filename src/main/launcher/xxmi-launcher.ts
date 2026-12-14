@@ -223,7 +223,7 @@ function readIniValue(filePath: string, section: string, key: string): string | 
 function countMiMods(modsDir: string): number {
   if (!fs.existsSync(modsDir)) return 0
   return fs.readdirSync(modsDir, { withFileTypes: true })
-    .filter(e => e.isDirectory() && e.name !== '__pycache__').length
+    .filter(e => e.isDirectory() && e.name !== '__pycache__' && !e.name.startsWith('DISABLED_')).length
 }
 
 // --- 核心 API ---

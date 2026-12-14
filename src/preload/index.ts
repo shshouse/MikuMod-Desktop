@@ -98,6 +98,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   importDownloadedMod: (input: unknown) => ipcRenderer.invoke(IpcChannels.modManager.importDownload, input),
   installManagedMod: (input: unknown) => ipcRenderer.invoke(IpcChannels.modManager.install, input),
   uninstallManagedMod: (input: unknown) => ipcRenderer.invoke(IpcChannels.modManager.uninstall, input),
+  toggleManagedModEnabled: (input: unknown) => ipcRenderer.invoke(IpcChannels.modManager.toggleEnabled, input),
   deleteManagedMod: (input: unknown) => ipcRenderer.invoke(IpcChannels.modManager.delete, input),
   resetManagedModState: (input: unknown) => ipcRenderer.invoke(IpcChannels.modManager.resetState, input),
 

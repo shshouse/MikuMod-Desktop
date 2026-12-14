@@ -19,6 +19,7 @@ vi.mock('../../src/main/core/paths', () => ({
     modsDir: `${state.base}/mods`,
     backupsDir: `${state.base}/backups`,
     certsDir: `${state.base}/data/certs`,
+    frameworksDir: `${state.base}/frameworks`,
   }),
 }))
 
@@ -26,6 +27,7 @@ import {
   authorizeBaseDir,
   isAllowedExternalUrl,
   isAllowedHttpDomain,
+  isBlockedSystemDir,
   isPathAllowed,
   normalizeBaseDir,
 } from '../../src/main/core/security'
@@ -80,6 +82,8 @@ describe('security paths', () => {
     if (process.platform === 'win32') {
       const upperKeyPath = path.join(state.base, 'DATA', 'CERTS', 'CA.KEY')
       expect(isPathAllowed(upperKeyPath)).toBe(false)
+      expect(isBlockedSystemDir('C:\\Windows\\System32')).toBe(true)
+      expect(authorizeBaseDir('C:\\Windows')).toBeNull()
     }
   })
 })

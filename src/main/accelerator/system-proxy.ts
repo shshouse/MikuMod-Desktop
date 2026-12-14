@@ -32,10 +32,54 @@ if (-not ("MikuModInternetSettings" -as [type])) { Add-Type -TypeDefinition $sou
 `
 }
 
-interface SystemProxySettings {
+export interface SystemProxySettings {
   ProxyEnable: number | null
   ProxyServer: string | null
   AutoConfigURL: string | null
+}
+
+/**
+ * 计算停止/修复加速时应写回的系统代理配置：
+ * - 只撤销仍指向本应用 PAC 的 AutoConfigURL；若用户在加速期间切换到了其他代理工具的 PAC，保持用户当前值不变。
+ * - 若用户在加速期间开启了全局代理/VPN（ProxyEnable=1 或修改了 ProxyServer），绝不用启动前快照覆盖用户新代理。
+ */
+export function computeRestoredProxySettings(
+  current: SystemProxySettings,
+  snapshot: SystemProxySettings | null,
+  ownedPacUrl: string,
+): { shouldWrite: boolean; next: SystemProxySettings } {
+  const ownsCurrentPac = current.AutoConfigURL === ownedPacUrl
+  if (!ownsCurrentPac) {
+    return { shouldWrite: false, next: current }
+  }
+
+  const restoredAutoConfig =
+    snapshot && snapshot.AutoConfigURL && snapshot.AutoConfigURL !== ownedPacUrl
+      ? snapshot.AutoConfigURL
+      : null
+
+  const userEnabledManualProxyMidSession = Number(current.ProxyEnable) === 1
+  if (userEnabledManualProxyMidSession || !snapshot) {
+    return {
+      shouldWrite: true,
+      next: {
+        ProxyEnable: current.ProxyEnable,
+        ProxyServer: current.ProxyServer,
+        AutoConfigURL: restoredAutoConfig,
+      },
+    }
+  }
+
+  return {
+    shouldWrite: true,
+    next: {
+      ProxyEnable: snapshot.ProxyEnable,
+      ProxyServer: current.ProxyServer !== snapshot.ProxyServer && current.ProxyServer
+        ? current.ProxyServer
+        : snapshot.ProxyServer,
+      AutoConfigURL: restoredAutoConfig,
+    },
+  }
 }
 
 async function readSystemProxySettings(): Promise<SystemProxySettings> {
@@ -88,20 +132,21 @@ export async function applySystemProxyPac() {
 }
 
 export async function restoreSystemProxySettings() {
-  const snapshot = readJsonSnapshot(SYSTEM_PROXY_SNAPSHOT_FILE)
-  if (snapshot) {
-    await writeSystemProxySettings(snapshot)
-    removeJsonSnapshot(SYSTEM_PROXY_SNAPSHOT_FILE)
-    return { changed: true }
-  }
+  const snapshot = readJsonSnapshot(SYSTEM_PROXY_SNAPSHOT_FILE) as SystemProxySettings | null
   try {
     const current = await readSystemProxySettings()
-    if (current.AutoConfigURL === getSystemProxyPacUrl()) {
-      await writeSystemProxySettings({ ...current, AutoConfigURL: null })
-      return { changed: true }
+    const plan = computeRestoredProxySettings(current, snapshot, getSystemProxyPacUrl())
+    if (plan.shouldWrite) {
+      await writeSystemProxySettings(plan.next)
     }
-  } catch {}
-  return { changed: false }
+    if (snapshot) {
+      removeJsonSnapshot(SYSTEM_PROXY_SNAPSHOT_FILE)
+    }
+    return { changed: plan.shouldWrite }
+  } catch (err) {
+    if (!snapshot) return { changed: false }
+    throw err
+  }
 }
 
 export async function hasSystemProxyResidual() {

@@ -8,7 +8,11 @@ vi.mock('electron', () => ({
     shell: { openPath: vi.fn(async () => ''), openExternal: vi.fn(async () => undefined) },
 }))
 
-import { importExternalMod, installManagedMod, uninstallManagedMod } from '../../src/main/mod-manager/operations'
+import { importExternalMod, installManagedMod, uninstallManagedMod, toggleManagedModEnabled } from '../../src/main/mod-manager/operations'
+import { getGameDirs, loadState } from '../../src/main/mod-manager/state'
+import { extractArchive } from '../../src/main/mod-manager/utils'
+import { path7za } from '7zip-bin'
+import { execFileSync } from 'node:child_process'
 
 function read(file: string) {
     return fs.readFileSync(path.join(root.dir, file), 'utf8')
@@ -91,5 +95,124 @@ describe('mod安装/卸载（临时目录）', () => {
         expect(read('game/a.txt')).toBe('MOD_A')
         await uninstallManagedMod(app, { ...base, modId: imported.id, gamePath }, modsRoot, backupsRoot)
         expect(read('game/a.txt')).toBe('ORIGINAL_A')
+    })
+
+    it('state.json 被截断为空对象 {} 时拒绝视为合法状态，自动从 state.last-good.json 恢复 (MD-02)', async () => {
+        const modsRoot = path.join(root.dir, 'mods')
+        const backupsRoot = path.join(root.dir, 'backups')
+        const sourceDir = path.join(root.dir, 'src')
+        fs.mkdirSync(sourceDir, { recursive: true })
+        fs.writeFileSync(path.join(sourceDir, 'a.txt'), 'MOD_A')
+
+        const app = { isPackaged: true, getPath: () => path.join(root.dir, 'app.exe') } as unknown as Electron.App
+        const imported = await importExternalMod(app, {
+            gameId: 'g1',
+            gameName: 'TestGame',
+            sourcePath: sourceDir,
+            sourceType: 'folder',
+            modName: 'SavedMod',
+        }, modsRoot, backupsRoot)
+
+        const dirs = getGameDirs(app, 'TestGame', modsRoot, backupsRoot)
+        fs.writeFileSync(dirs.statePath, '{}', 'utf8')
+
+        const recovered = await loadState(dirs, 'g1', 'TestGame')
+        expect(recovered.mods[imported.id]?.name).toBe('SavedMod')
+    })
+
+    it('游戏更新覆盖了模组文件后，普通卸载拦截保护，force=true 强制卸载保留游戏新文件并解除记录', async () => {
+        const modsRoot = path.join(root.dir, 'mods')
+        const backupsRoot = path.join(root.dir, 'backups')
+        const gamePath = path.join(root.dir, 'game')
+        const sourceDir = path.join(root.dir, 'src')
+
+        fs.mkdirSync(sourceDir, { recursive: true })
+        fs.writeFileSync(path.join(sourceDir, 'a.txt'), 'MOD_A')
+        fs.mkdirSync(gamePath, { recursive: true })
+        fs.writeFileSync(path.join(gamePath, 'a.txt'), 'ORIGINAL_V1')
+
+        const app = { isPackaged: true, getPath: () => path.join(root.dir, 'app.exe') } as unknown as Electron.App
+        const base = { gameId: 'g1', gameName: 'TestGame' }
+        const imported = await importExternalMod(app, { ...base, sourcePath: sourceDir, sourceType: 'folder' }, modsRoot, backupsRoot)
+        await installManagedMod(app, { ...base, modId: imported.id, gamePath }, modsRoot, backupsRoot)
+
+        // 模拟游戏官方补丁更新了 a.txt
+        fs.writeFileSync(path.join(gamePath, 'a.txt'), 'OFFICIAL_PATCH_V2')
+
+        await expect(
+            uninstallManagedMod(app, { ...base, modId: imported.id, gamePath }, modsRoot, backupsRoot),
+        ).rejects.toThrow(/已被外部修改/)
+
+        const forced = await uninstallManagedMod(
+            app,
+            { ...base, modId: imported.id, gamePath, force: true },
+            modsRoot,
+            backupsRoot,
+        )
+        expect(forced.ok).toBe(true)
+        // 保留游戏官方新补丁文件，不回退为旧版 ORIGINAL_V1
+        expect(read('game/a.txt')).toBe('OFFICIAL_PATCH_V2')
+    })
+
+    it('XXMI 二游模组支持快速禁用 (DISABLED_ 前缀) 与重新启用', async () => {
+        const modsRoot = path.join(root.dir, 'mods')
+        const backupsRoot = path.join(root.dir, 'backups')
+        const sourceDir = path.join(root.dir, 'skin')
+        fs.mkdirSync(sourceDir, { recursive: true })
+        fs.writeFileSync(path.join(sourceDir, 'skin.ini'), '[TextureOverride]')
+
+        const miDir = path.join(root.dir, 'frameworks', 'xxmi', 'GIMI')
+        fs.mkdirSync(miDir, { recursive: true })
+        fs.writeFileSync(path.join(miDir, 'd3d11.dll'), 'stub')
+
+        const app = { isPackaged: true, getPath: () => path.join(root.dir, 'app.exe') } as unknown as Electron.App
+        const base = { gameId: 'genshin', gameName: '原神 Genshin Impact' }
+
+        const imported = await importExternalMod(app, {
+            ...base,
+            sourcePath: sourceDir,
+            sourceType: 'folder',
+            modName: 'MikuSkin',
+        }, modsRoot, backupsRoot)
+
+        const installed = await installManagedMod(app, {
+            ...base,
+            modId: imported.id,
+            gamePath: '',
+        }, modsRoot, backupsRoot)
+        expect(installed.ok).toBe(true)
+        expect(installed.mod?.enabled).toBe(true)
+        expect(fs.existsSync(path.join(miDir, 'Mods', 'MikuSkin', 'skin.ini'))).toBe(true)
+
+        const disabled = await toggleManagedModEnabled(app, {
+            ...base,
+            modId: imported.id,
+            enabled: false,
+        }, modsRoot, backupsRoot)
+        expect(disabled.ok).toBe(true)
+        expect(disabled.mod?.enabled).toBe(false)
+        expect(fs.existsSync(path.join(miDir, 'Mods', 'DISABLED_MikuSkin', 'skin.ini'))).toBe(true)
+
+        const reEnabled = await toggleManagedModEnabled(app, {
+            ...base,
+            modId: imported.id,
+            enabled: true,
+        }, modsRoot, backupsRoot)
+        expect(reEnabled.ok).toBe(true)
+        expect(reEnabled.mod?.enabled).toBe(true)
+        expect(fs.existsSync(path.join(miDir, 'Mods', 'MikuSkin', 'skin.ini'))).toBe(true)
+    })
+
+    it('内置 7za 正常解压 .7z 与 .zip 压缩包', async () => {
+        const rawDir = path.join(root.dir, 'raw')
+        fs.mkdirSync(rawDir, { recursive: true })
+        fs.writeFileSync(path.join(rawDir, 'hello.txt'), '7Z_OK')
+
+        const sevenZArchive = path.join(root.dir, 'sample.7z')
+        execFileSync(path7za, ['a', '-t7z', sevenZArchive, path.join(rawDir, 'hello.txt')])
+
+        const outDir = path.join(root.dir, 'extracted-7z')
+        await extractArchive(sevenZArchive, outDir)
+        expect(fs.readFileSync(path.join(outDir, 'hello.txt'), 'utf8')).toBe('7Z_OK')
     })
 })

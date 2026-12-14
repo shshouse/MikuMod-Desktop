@@ -33,12 +33,15 @@ describe('正式版全量更新', () => {
     h.autoUpdater.downloadUpdate.mockResolvedValue(undefined)
   })
 
-  it('不设置自定义通道，也不允许自动降级', () => {
+  it('不设置自定义通道，不允许自动降级，且无签名阶段关闭发布者签名比对', async () => {
     initAutoUpdater()
     expect(h.autoUpdater.channel).toBeUndefined()
     expect(h.autoUpdater.allowDowngrade).toBe(false)
     expect(h.autoUpdater.disableDifferentialDownload).toBe(true)
     expect(h.autoUpdater.autoDownload).toBe(false)
+    const verifyFn = (h.autoUpdater as unknown as { verifyUpdateCodeSignature?: () => Promise<string | null> }).verifyUpdateCodeSignature
+    expect(typeof verifyFn).toBe('function')
+    await expect(verifyFn?.()).resolves.toBeNull()
   })
 
   it('下载更新时明确禁用差量下载，不再提供通道 IPC', async () => {

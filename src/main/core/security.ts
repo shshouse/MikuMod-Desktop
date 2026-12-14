@@ -124,7 +124,7 @@ function getSafeBaseDirs() {
     path.normalize(paths.dataDir),
     path.normalize(paths.modsDir),
     path.normalize(paths.backupsDir),
-    path.normalize(paths.frameworksDir),
+    ...(paths.frameworksDir ? [path.normalize(paths.frameworksDir)] : []),
     path.normalize(app.getPath('userData')),
     path.normalize(app.getPath('downloads')),
     path.normalize(app.getPath('temp')),

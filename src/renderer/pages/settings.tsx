@@ -69,7 +69,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
     refreshXxmiInfo()
 
     // Listen for updater events
-    window.electronAPI?.onUpdaterEvent?.((data) => {
+    const unsubscribe = window.electronAPI?.onUpdaterEvent?.((data) => {
       switch (data.type) {
         case "update-available":
           setUpdateStatus("available")
@@ -91,7 +91,10 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
           break
       }
     })
-  }, [])
+    return () => {
+      unsubscribe?.()
+    }
+  }, [refreshXxmiInfo])
 
   const clearLocalCache = () => {
     useDownloadStore.getState().reset()

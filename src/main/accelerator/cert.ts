@@ -122,25 +122,34 @@ async function removeMikuModRootCerts(keepFingerprint = '') {
   const keep = normalizeHex(keepFingerprint)
   const name = escapePowerShellSingleQuotedString(CA_COMMON_NAME)
   const script = `
-$storePaths = @('Cert:\\LocalMachine\\Root', 'Cert:\\CurrentUser\\Root')
 $keep = '${keep}'
 $name = '${name}'
 $removed = 0
-$errors = 0
-foreach ($storePath in $storePaths) {
-  Get-ChildItem $storePath -ErrorAction SilentlyContinue |
-    Where-Object { $_.Subject -like "*$name*" } |
-    Where-Object { -not $keep -or (($_.Thumbprint -replace '[^0-9A-Fa-f]', '').ToUpperInvariant() -ne $keep) } |
-    ForEach-Object {
-      try {
-        Remove-Item -LiteralPath $_.PSPath -Force -ErrorAction Stop
-        $removed++
-      } catch {
-        $errors++
-      }
+$userErrors = 0
+
+Get-ChildItem 'Cert:\\CurrentUser\\Root' -ErrorAction SilentlyContinue |
+  Where-Object { $_.Subject -like "*$name*" } |
+  Where-Object { -not $keep -or (($_.Thumbprint -replace '[^0-9A-Fa-f]', '').ToUpperInvariant() -ne $keep) } |
+  ForEach-Object {
+    try {
+      Remove-Item -LiteralPath $_.PSPath -Force -ErrorAction Stop
+      $removed++
+    } catch {
+      $userErrors++
     }
-}
-if ($errors -gt 0) { throw "Failed to remove $errors MikuMod CA certificate(s)" }
+  }
+
+Get-ChildItem 'Cert:\\LocalMachine\\Root' -ErrorAction SilentlyContinue |
+  Where-Object { $_.Subject -like "*$name*" } |
+  Where-Object { -not $keep -or (($_.Thumbprint -replace '[^0-9A-Fa-f]', '').ToUpperInvariant() -ne $keep) } |
+  ForEach-Object {
+    try {
+      Remove-Item -LiteralPath $_.PSPath -Force -ErrorAction SilentlyContinue
+      $removed++
+    } catch {}
+  }
+
+if ($userErrors -gt 0) { throw "Failed to remove $userErrors MikuMod user CA certificate(s)" }
 Write-Output $removed
 `
   const output = (await runPowerShell(script)).trim()
@@ -148,25 +157,48 @@ Write-Output $removed
   return Number(lines[lines.length - 1] || 0) || 0
 }
 
-async function isCATrusted(expectedFingerprint: string) {
+async function isCATrustedInStore(expectedFingerprint: string, userStore: boolean) {
   try {
-    const output = await runProcess('certutil', ['-store', 'Root', expectedFingerprint])
+    const args = userStore
+      ? ['-user', '-store', 'Root', expectedFingerprint]
+      : ['-store', 'Root', expectedFingerprint]
+    const output = await runProcess('certutil', args)
     return output.includes(CA_COMMON_NAME) && normalizeHex(output).includes(normalizeHex(expectedFingerprint))
-  } catch {}
-  return false
+  } catch {
+    return false
+  }
+}
+
+async function isCATrusted(expectedFingerprint: string) {
+  if (await isCATrustedInStore(expectedFingerprint, true)) return true
+  return isCATrustedInStore(expectedFingerprint, false)
 }
 
 export async function installCATrust(derPath: string, expectedFingerprint: string) {
+  if (await isCATrusted(expectedFingerprint)) {
+    await removeMikuModRootCerts(expectedFingerprint).catch(() => {})
+    return true
+  }
   try {
     await removeMikuModRootCerts()
   } catch (e: any) {
     console.error('[Accelerator] stale CA cleanup failed:', e.message)
     return false
   }
+  // asInvoker 普通权限优先写入 CurrentUser\Root（首次由系统弹出标准用户级证书信任确认，无需全局管理员启动）
+  try {
+    await runProcess('certutil', ['-user', '-f', '-addstore', 'Root', derPath])
+    if (await isCATrusted(expectedFingerprint)) {
+      console.log('[Accelerator] CA certificate installed to CurrentUser\\Root')
+      return true
+    }
+  } catch (userErr: any) {
+    console.warn('[Accelerator] CurrentUser CA install failed, trying LocalMachine:', userErr.message)
+  }
   try {
     await runProcess('certutil', ['-f', '-addstore', 'Root', derPath])
     const trusted = await isCATrusted(expectedFingerprint)
-    if (trusted) console.log('[Accelerator] CA certificate installed successfully')
+    if (trusted) console.log('[Accelerator] CA certificate installed to LocalMachine\\Root')
     return trusted
   } catch (e: any) {
     console.error('[Accelerator] CA install failed:', e.message)

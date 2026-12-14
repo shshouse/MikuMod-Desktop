@@ -169,16 +169,18 @@ export async function loadState(dirs: GameDirs, gameId: string, gameName: string
  * 只能由用户明确操作触发，绝不能在 loadState 里自动执行。
  */
 export async function resetCorruptedState(dirs: GameDirs, gameId: string, gameName: string): Promise<{ moved: string[] }> {
-  await ensureGameDirs(dirs)
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  const moved: string[] = []
-  for (const filePath of [dirs.statePath, dirs.stateBackupPath]) {
-    if (!(await pathExists(filePath))) continue
-    const target = `${filePath}.corrupt-${stamp}`
-    try { await fsPromises.rename(filePath, target); moved.push(target) } catch {}
-  }
-  await saveState(dirs, createEmptyState(gameId, gameName))
-  return { moved }
+  return withStateLock(dirs, async () => {
+    await ensureGameDirs(dirs)
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const moved: string[] = []
+    for (const filePath of [dirs.statePath, dirs.stateBackupPath]) {
+      if (!(await pathExists(filePath))) continue
+      const target = `${filePath}.corrupt-${stamp}`
+      try { await fsPromises.rename(filePath, target); moved.push(target) } catch {}
+    }
+    await saveState(dirs, createEmptyState(gameId, gameName))
+    return { moved }
+  })
 }
 
 export async function saveState(dirs: GameDirs, state: ModState) {

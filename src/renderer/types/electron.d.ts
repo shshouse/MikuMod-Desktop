@@ -6,6 +6,8 @@ import type {
   ManagedModSummary,
   UninstallManagedModInput,
   UninstallManagedModResult,
+  ToggleManagedModEnabledInput,
+  ToggleManagedModEnabledResult,
   DeleteManagedModInput,
   DeleteManagedModResult,
 } from "@/lib/mod-manager"
@@ -79,6 +81,7 @@ export interface ElectronAPI {
   importDownloadedMod: (input: ImportDownloadedModInput) => Promise<ManagedModSummary>
   installManagedMod: (input: InstallManagedModInput) => Promise<InstallManagedModResult>
   uninstallManagedMod: (input: UninstallManagedModInput) => Promise<UninstallManagedModResult>
+  toggleManagedModEnabled: (input: ToggleManagedModEnabledInput) => Promise<ToggleManagedModEnabledResult>
   deleteManagedMod: (input: DeleteManagedModInput) => Promise<DeleteManagedModResult>
   resetManagedModState: (input: { gameId: string; gameName: string }) => Promise<{ ok: boolean; moved?: string[]; error?: string }>
 

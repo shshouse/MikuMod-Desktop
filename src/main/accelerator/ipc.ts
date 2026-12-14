@@ -114,7 +114,7 @@ export function registerAcceleratorIPC() {
 
     try {
       stopHostsSelfHeal()
-      const preCleanResult = removeHosts()
+      const preCleanResult = await removeHosts()
       if (!preCleanResult.success) return { success: false, error: `\u6e05\u7406\u6b8b\u7559 hosts \u5931\u8d25\uff1a${preCleanResult.error}` }
 
       const ca = loadOrCreateCA()
@@ -188,7 +188,7 @@ export function registerAcceleratorIPC() {
         proxyMode = 'hosts'
         proxyWarning = `\u7cfb\u7edf PAC \u4ee3\u7406\u542f\u52a8\u5931\u8d25\uff0c\u5df2\u56de\u9000 hosts \u6a21\u5f0f\uff1a${err.message}`
         await ensureProxyServerReady(ca.forgeCert)
-        const hostsResult = applyHostsProxy(domainList)
+        const hostsResult = await applyHostsProxy(domainList)
         if (!hostsResult.success) {
           await stopProxyServer()
           resetRuntimeState()
@@ -212,7 +212,7 @@ export function registerAcceleratorIPC() {
         warning: proxyWarning || undefined,
       }
     } catch (e: any) {
-      removeHosts()
+      await removeHosts({ allowElevation: false }).catch(() => {})
       await restoreSystemProxySettings().catch(() => {})
       await stopSystemProxyServers()
       await stopProxyServer()
@@ -225,7 +225,7 @@ export function registerAcceleratorIPC() {
   ipcMain.handle('accelerator-stop', async () => {
     acceleratorState.hostsSelfHealPaused = true
     const systemRestore = await restoreSystemProxySettings().catch((e: any) => ({ changed: false, warning: `\u7cfb\u7edf\u4ee3\u7406\u6062\u590d\u5931\u8d25\uff1a${e.message}` }))
-    const result = removeHosts()
+    const result = await removeHosts()
     if (!result.success) {
       acceleratorState.hostsSelfHealPaused = false
       return result
@@ -240,7 +240,7 @@ export function registerAcceleratorIPC() {
   ipcMain.handle('accelerator-repair', async () => {
     acceleratorState.hostsSelfHealPaused = true
     const systemRestore = await restoreSystemProxySettings().catch((e: any) => ({ changed: false, warning: `\u7cfb\u7edf\u4ee3\u7406\u6062\u590d\u5931\u8d25\uff1a${e.message}` }))
-    const result = removeHosts()
+    const result = await removeHosts()
     if (!result.success) {
       acceleratorState.hostsSelfHealPaused = false
       return result
@@ -268,7 +268,7 @@ export async function cleanupOnExit() {
   stopHostsSelfHeal()
   clearProxyShutdownTimer()
   acceleratorState.running = false
-  try { removeHosts() } catch {}
+  try { await removeHosts({ allowElevation: false }) } catch {}
   await restoreSystemProxySettings().catch(() => {})
   await stopSystemProxyServers()
   await stopProxyServer()

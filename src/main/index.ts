@@ -10,7 +10,7 @@ import { registerDownloadIPC } from './ipc/download'
 import { registerSteamIPC } from './ipc/steam'
 import { registerGameDetectIPC } from './ipc/game-detect'
 import { initAutoUpdater, registerUpdaterIPC } from './ipc/updater'
-import { listManagedMods, importExternalMod, importDownloadedArchive, installManagedMod, uninstallManagedMod, deleteManagedMod, getGameDirs, resetCorruptedState } from './mod-manager'
+import { listManagedMods, importExternalMod, importDownloadedArchive, installManagedMod, uninstallManagedMod, toggleManagedModEnabled, deleteManagedMod, getGameDirs, resetCorruptedState } from './mod-manager'
 import { importXxmiPackage, getXxmiFrameworkInfo, writeGameFolderToConfig, getGameFolderFromConfig, launchGameWithXxmi, getXxmiMiModsDir, getAllXxmiMiModsDirs, uninstallXxmiFramework, createGameShortcut } from './launcher'
 import { IpcChannels } from '@shared/ipc-channels'
 
@@ -122,6 +122,15 @@ function registerModManagerIPC() {
     } catch (error: any) {
       console.error('managed-mods-uninstall error:', error)
       return { ok: false, error: error.message || '卸载失败', restoredPaths: 0 }
+    }
+  })
+
+  ipcMain.handle(IpcChannels.modManager.toggleEnabled, async (_e, input) => {
+    try {
+      return await toggleManagedModEnabled(app, input, desktopPaths.modsDir, desktopPaths.backupsDir)
+    } catch (error: any) {
+      console.error('managed-mods-toggle-enabled error:', error)
+      return { ok: false, error: error.message || '切换模组状态失败' }
     }
   })
 

@@ -9,11 +9,30 @@ import {
   hashFile, extractArchive, resolveContentRoot, resolveDownloadedContentRoot,
   deepClone,
 } from './utils'
-import { getGameDirs, loadState, saveState, ensureGameDirs, getAppBaseDir } from './state'
+import { getGameDirs, loadState, saveState, withStateLock } from './state'
 import { buildManifest, writeManifest, getManifestIndexByModId } from './manifest'
-import { resolveMiNameByGameName, getMiModsDirFromBase, getMiDirFromBase, type XxmiRuntimeName } from '../launcher/launcher-types'
-import { importXxmiPackage } from '../launcher/xxmi-launcher'
-import type { ModRecord, ModState, ModSummary, ManifestIndex, ImportInput, InstallInput, UninstallInput, DeleteInput, ListInput, GameDirs } from './types'
+import {
+  resolveMiNameByGameName,
+  getMiModsDirFromFrameworksRoot,
+  getMiDirFromFrameworksRoot,
+  type XxmiRuntimeName,
+} from '../launcher/launcher-types'
+import { importXxmiPackage, resolveFrameworksRootDir } from '../launcher/xxmi-launcher'
+import type {
+  ModRecord,
+  ModState,
+  ModSummary,
+  ManifestIndex,
+  ImportInput,
+  InstallInput,
+  UninstallInput,
+  ToggleEnabledInput,
+  DeleteInput,
+  ListInput,
+  GameDirs,
+} from './types'
+
+const XXMI_DISABLED_PREFIX = 'DISABLED_'
 
 // --- 冲突检测 ---
 
@@ -27,6 +46,7 @@ function listModRecords(state: ModState): ModRecord[] {
 }
 
 function toSummary(modRecord: ModRecord, conflicts: string[]): ModSummary {
+  const installed = Boolean(modRecord.installed)
   return {
     id: modRecord.id,
     name: modRecord.name,
@@ -34,7 +54,7 @@ function toSummary(modRecord: ModRecord, conflicts: string[]): ModSummary {
     gameName: modRecord.gameName,
     sourceType: modRecord.sourceType,
     importedAt: modRecord.importedAt,
-    installed: Boolean(modRecord.installed),
+    installed,
     installedAt: modRecord.installedAt || null,
     fileCount: Number(modRecord.fileCount || 0),
     conflictCount: conflicts.length,
@@ -44,6 +64,8 @@ function toSummary(modRecord: ModRecord, conflicts: string[]): ModSummary {
     platformModId: modRecord.platformModId || null,
     platformVersionId: modRecord.platformVersionId || null,
     modNumber: modRecord.modNumber || null,
+    versionString: modRecord.versionString || null,
+    enabled: installed ? modRecord.enabled !== false : false,
   }
 }
 
@@ -98,36 +120,85 @@ async function ensureUniqueFolder(gameDir: string, preferredName: string) {
   return candidate
 }
 
-// --- 文件恢复 ---
+// --- 文件校验与事务快照回滚 ---
 
-async function ensureRecordMatchesActiveFile(record: any, state: ModState, cache: Map<string, ManifestIndex>, gamePath: string) {
-  if (!record || !Array.isArray(record.owners) || record.owners.length === 0) return
+interface DiskSnapshotEntry {
+  targetPath: string
+  existed: boolean
+  snapshotPath: string
+}
+
+async function createTargetSnapshot(txDir: string, index: number, targetPath: string): Promise<DiskSnapshotEntry> {
+  const existed = await pathExists(targetPath)
+  const snapshotPath = path.join(txDir, `snap-${index}`)
+  if (existed) {
+    await copyFileSafe(targetPath, snapshotPath)
+  }
+  return { targetPath, existed, snapshotPath }
+}
+
+async function rollbackSnapshots(applied: DiskSnapshotEntry[]) {
+  for (let i = applied.length - 1; i >= 0; i -= 1) {
+    const entry = applied[i]
+    try {
+      if (entry.existed) {
+        await copyFileSafe(entry.snapshotPath, entry.targetPath)
+      } else {
+        await removeFileIfExists(entry.targetPath)
+      }
+    } catch (rollbackErr) {
+      console.error('Failed to rollback file during mod transaction:', entry.targetPath, rollbackErr)
+    }
+  }
+}
+
+async function checkActiveFileMatch(
+  record: any,
+  state: ModState,
+  cache: Map<string, ManifestIndex>,
+  gamePath: string,
+): Promise<{ matched: true } | { matched: false; reason: string }> {
+  if (!record || !Array.isArray(record.owners) || record.owners.length === 0) return { matched: true }
   const activeModId = record.owners[record.owners.length - 1]
   const manifestIndex = await getManifestIndexByModId(state, activeModId, cache)
   const expectedFile = manifestIndex.filesByKey.get(String(record.relativePath || '').toLowerCase())
-  if (!expectedFile) return
+  if (!expectedFile) return { matched: true }
   const targetPath = resolveGamePathTarget(gamePath, record.relativePath)
-  if (!(await pathExists(targetPath))) throw new Error(`检测到游戏文件已丢失: ${record.relativePath}`)
+  if (!(await pathExists(targetPath))) {
+    return { matched: false, reason: `检测到游戏文件已丢失: ${record.relativePath}` }
+  }
   const currentHash = await hashFile(targetPath)
-  if (currentHash !== expectedFile.sha256) throw new Error(`检测到游戏文件已被外部修改: ${record.relativePath}`)
+  if (currentHash !== expectedFile.sha256) {
+    return { matched: false, reason: `检测到游戏文件已被外部修改: ${record.relativePath}` }
+  }
+  return { matched: true }
 }
 
-async function restoreRecordToDisk(record: any, state: ModState, cache: Map<string, ManifestIndex>, dirs: GameDirs, gamePath: string) {
-  const targetPath = resolveGamePathTarget(gamePath, record.relativePath)
+async function ensureRecordMatchesActiveFile(record: any, state: ModState, cache: Map<string, ManifestIndex>, gamePath: string) {
+  const check = await checkActiveFileMatch(record, state, cache, gamePath)
+  if (!check.matched) throw new Error(check.reason)
+}
+
+function resolveRestoreSource(
+  record: any,
+  state: ModState,
+  dirs: GameDirs,
+): { action: 'copy'; sourcePath: string } | { action: 'delete' } | { action: 'noop' } {
   if (Array.isArray(record.owners) && record.owners.length > 0) {
     const activeModId = record.owners[record.owners.length - 1]
     const activeMod = state.mods[activeModId]
     if (!activeMod) throw new Error(`缺少模组记录: ${activeModId}`)
     const sourcePath = path.join(activeMod.libraryPath, 'source', ...record.relativePath.split('/'))
-    await copyFileSafe(sourcePath, targetPath)
-    return
+    return { action: 'copy', sourcePath }
   }
   if (record.original?.type === 'file' && record.original.backupRelativePath) {
     const backupPath = path.join(dirs.backupsDir, record.original.backupRelativePath)
-    await copyFileSafe(backupPath, targetPath)
-    return
+    return { action: 'copy', sourcePath: backupPath }
   }
-  if (record.original?.type === 'absent') await removeFileIfExists(targetPath)
+  if (record.original?.type === 'absent') {
+    return { action: 'delete' }
+  }
+  return { action: 'noop' }
 }
 
 // --- 导入 ---
@@ -144,11 +215,8 @@ function resolveVersionFolder(versionString?: string): string {
   return v && v !== 'Unknown' ? v : 'unknown'
 }
 
-// 保留作者上传的原名, 不改成 original.zip
 function resolveArchiveFileName(input: ImportInput): string | null {
-  // 优先 archiveFileName (下载场景, 作者上传原名)
   if (input.archiveFileName) return sanitizeSegment(input.archiveFileName)
-  // 自定义导入: 用 sourcePath 的 basename
   if (input.sourcePath) {
     const base = path.basename(input.sourcePath)
     if (base) return sanitizeSegment(base)
@@ -157,74 +225,68 @@ function resolveArchiveFileName(input: ImportInput): string | null {
 }
 
 export async function importExternalMod(app: Electron.App, input: ImportInput, modsRootDir: string, backupsRootDir?: string): Promise<ModSummary> {
-  // mod_number=9 是 XXMI 框架包唯一标识, 不依赖 gameName
-  // API 返回 mod_number 是数字, 必须用 String() 统一类型
   const isXxmiPackage = String(input.modNumber) === '9'
   const effectiveGameName = isXxmiPackage ? 'XXMI' : input.gameName
   const dirs = getGameDirs(app, effectiveGameName, modsRootDir, backupsRootDir)
-  const state = await loadState(dirs, input.gameId, effectiveGameName)
-  const isArchive = input.sourceType === 'archive' || input.sourceType === 'download'
 
-  if (!(await pathExists(input.sourcePath))) throw new Error('导入源不存在')
+  return withStateLock(dirs, async () => {
+    const state = await loadState(dirs, input.gameId, effectiveGameName)
+    const isArchive = input.sourceType === 'archive' || input.sourceType === 'download'
 
-  const existingForPlatform = (input.sourceType === 'download' && input.platformModId)
-    ? listModRecords(state).find(m => m.sourceType === 'download' && m.platformModId === input.platformModId)
-    : null
+    if (!(await pathExists(input.sourcePath))) throw new Error('导入源不存在')
 
-  if (existingForPlatform && input.platformVersionId && existingForPlatform.platformVersionId === input.platformVersionId) {
-    const cache = new Map<string, ManifestIndex>()
-    const conflicts = await computeConflictPaths(state, existingForPlatform, cache)
-    return toSummary(existingForPlatform, conflicts)
-  }
+    const existingForPlatform = (input.sourceType === 'download' && input.platformModId)
+      ? listModRecords(state).find(m => m.sourceType === 'download' && m.platformModId === input.platformModId)
+      : null
 
-  if (existingForPlatform && existingForPlatform.installed) throw new Error('请先卸载当前版本后再升级')
-
-  const tempRoot = path.join(dirs.tempDir, createId('import'))
-  const tempSourceDir = path.join(tempRoot, 'source')
-  const tempExtractDir = path.join(tempRoot, 'extract')
-
-  try {
-    await ensureDir(tempRoot)
-
-    if (isArchive) {
-      await extractArchive(input.sourcePath, tempExtractDir)
-      const contentRoot = input.sourceType === 'download'
-        ? await resolveDownloadedContentRoot(tempExtractDir, input)
-        : await resolveContentRoot(tempExtractDir)
-      await copyDirectoryContents(contentRoot, tempSourceDir)
-    } else {
-      await copyDirectoryContents(input.sourcePath, tempSourceDir)
+    if (existingForPlatform && input.platformVersionId && existingForPlatform.platformVersionId === input.platformVersionId) {
+      const cache = new Map<string, ManifestIndex>()
+      const conflicts = await computeConflictPaths(state, existingForPlatform, cache)
+      return toSummary(existingForPlatform, conflicts)
     }
 
-    const importedFiles = await listFilesRecursive(tempSourceDir)
-    if (importedFiles.length === 0) throw new Error('导入源中未找到可安装文件')
+    if (existingForPlatform && existingForPlatform.installed) throw new Error('请先卸载当前版本后再升级')
 
-    let modRecord: ModRecord
-    let modDir: string
-    let sourceDir: string
+    const tempRoot = path.join(dirs.tempDir, createId('import'))
+    const tempSourceDir = path.join(tempRoot, 'source')
+    const tempExtractDir = path.join(tempRoot, 'extract')
 
-    if (existingForPlatform) {
-      modRecord = existingForPlatform
-      modDir = existingForPlatform.libraryPath
-      sourceDir = path.join(modDir, 'source')
-      await removePath(sourceDir)
-      await removeFileIfExists(path.join(modDir, 'manifest.json')).catch(() => {})
-      // 清理旧的原压缩包 (原名或 original.* 都清)
-      const entries = await fsPromises.readdir(modDir, { withFileTypes: true }).catch(() => [])
-      for (const entry of entries) {
-        if (entry.isFile() && (entry.name.startsWith('original.') || entry.name === 'manifest.json')) {
-          await removeFileIfExists(path.join(modDir, entry.name))
-        }
+    try {
+      await ensureDir(tempRoot)
+
+      if (isArchive) {
+        await extractArchive(input.sourcePath, tempExtractDir)
+        const contentRoot = input.sourceType === 'download'
+          ? await resolveDownloadedContentRoot(tempExtractDir, input)
+          : await resolveContentRoot(tempExtractDir)
+        await copyDirectoryContents(contentRoot, tempSourceDir)
+      } else {
+        await copyDirectoryContents(input.sourcePath, tempSourceDir)
       }
-    } else {
-      // XXMI 框架包走简化路径 - 直接 mods/XXMI/, 不存 source/ (避免和 frameworks/ 重复 149MB)
-      // 只存 original.zip 供回滚/重部署, 不生成 manifest (XXMI 不走模组 manifest 系统)
-      if (isXxmiPackage) {
+
+      const importedFiles = await listFilesRecursive(tempSourceDir)
+      if (importedFiles.length === 0) throw new Error('导入源中未找到可安装文件')
+
+      let modRecord: ModRecord
+      let modDir: string
+      let sourceDir: string
+
+      if (existingForPlatform) {
+        modRecord = existingForPlatform
+        modDir = existingForPlatform.libraryPath
+        sourceDir = path.join(modDir, 'source')
+        await removePath(sourceDir)
+        await removeFileIfExists(path.join(modDir, 'manifest.json')).catch(() => {})
+        const entries = await fsPromises.readdir(modDir, { withFileTypes: true }).catch(() => [])
+        for (const entry of entries) {
+          if (entry.isFile() && (entry.name.startsWith('original.') || entry.name === 'manifest.json')) {
+            await removeFileIfExists(path.join(modDir, entry.name))
+          }
+        }
+      } else if (isXxmiPackage) {
         modDir = dirs.gameDir
         await ensureDir(modDir)
-        // 不创建 source/ 目录 - frameworks/xxmi/ 就是解压后的运行时, 不需要副本
         sourceDir = path.join(modDir, 'source')
-        // 仍然创建 sourceDir 以兼容后续的 rename 逻辑, 但会在之后删除
         const folderName = path.basename(modDir)
         modRecord = {
           id: createId('mod'),
@@ -241,23 +303,19 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
           platformModId: input.platformModId || null,
           platformVersionId: input.platformVersionId || null,
           modNumber: input.modNumber || null,
+          versionString: input.versionString || null,
+          enabled: false,
           lastGamePath: null,
           miTargetDir: null,
         }
       } else {
-        // 普通平台下载目录结构 mods/<gameFolder>/<modNumber>/<versionString>/
-        // - source/ 存解压内容
-        // - <原压缩包名>.zip 存原文件 (保留原名)
-        // - manifest.json 存清单
         const hasFixedPlatformFolder = input.sourceType === 'download' && input.modNumber && input.gameName !== 'USER'
         if (hasFixedPlatformFolder) {
-          // 平台下载: mods/<game>/<modNumber>/<version>/
           const versionFolder = resolveVersionFolder(input.versionString)
           const modFolder = path.join(String(input.modNumber), versionFolder)
           modDir = path.join(dirs.gameDir, modFolder)
           await ensureDir(modDir)
         } else {
-          // 自定义导入: mods/<game>/<uniqueName>/
           const preferredName = resolveImportName(input)
           const folderName = await ensureUniqueFolder(dirs.gameDir, preferredName)
           modDir = path.join(dirs.gameDir, folderName)
@@ -265,7 +323,7 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
         }
         sourceDir = path.join(modDir, 'source')
         await ensureDir(sourceDir)
-        const folderName = path.basename(modDir)
+        const folderName = hasFixedPlatformFolder ? sanitizeSegment(resolveImportName(input)) : path.basename(modDir)
         modRecord = {
           id: createId('mod'),
           name: resolveImportName(input),
@@ -281,72 +339,70 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
           platformModId: input.platformModId || null,
           platformVersionId: input.platformVersionId || null,
           modNumber: input.modNumber || null,
+          versionString: input.versionString || null,
+          enabled: false,
           lastGamePath: null,
           miTargetDir: null,
         }
       }
-    }
 
-    try {
-      await fsPromises.rename(tempSourceDir, sourceDir)
-    } catch (renameErr: any) {
-      if (renameErr.code === 'EPERM' || renameErr.code === 'EACCES' || renameErr.code === 'EXDEV') {
-        await copyDirectoryContents(tempSourceDir, sourceDir)
-      } else { throw renameErr }
-    }
+      try {
+        await fsPromises.rename(tempSourceDir, sourceDir)
+      } catch (renameErr: any) {
+        if (renameErr.code === 'EPERM' || renameErr.code === 'EACCES' || renameErr.code === 'EXDEV') {
+          await copyDirectoryContents(tempSourceDir, sourceDir)
+        } else { throw renameErr }
+      }
 
-    if (isArchive) {
-      const archiveName = isXxmiPackage
-        ? `original${(path.extname(input.sourcePath) || '.zip').toLowerCase()}`
-        : resolveArchiveFileName(input)
-      if (archiveName) {
-        const archivePath = path.join(modDir, archiveName)
-        if (path.resolve(input.sourcePath) !== path.resolve(archivePath)) {
-          await copyFileSafe(input.sourcePath, archivePath)
-        }
-        // XXMI 框架包导入 mods/XXMI/ 后, 必须同步部署到 frameworks/xxmi/,
-        // 否则后续 MI 模组安装会报 "XXMI EFMI 未安装"
-        if (isXxmiPackage) {
-          const xxmiResult = await importXxmiPackage(app, archivePath)
-          if (!xxmiResult.success) {
-            throw new Error(`XXMI 框架部署失败: ${xxmiResult.error || '未知错误'}`)
+      if (isArchive) {
+        const archiveName = isXxmiPackage
+          ? `original${(path.extname(input.sourcePath) || '.zip').toLowerCase()}`
+          : resolveArchiveFileName(input)
+        if (archiveName) {
+          const archivePath = path.join(modDir, archiveName)
+          if (path.resolve(input.sourcePath) !== path.resolve(archivePath)) {
+            await copyFileSafe(input.sourcePath, archivePath)
           }
-          // 部署成功后删除 source/ 目录 (它只是 frameworks/ 的副本, 浪费 149MB)
-          await removePath(sourceDir).catch(() => {})
+          if (isXxmiPackage) {
+            const xxmiResult = await importXxmiPackage(app, archivePath)
+            if (!xxmiResult.success) {
+              throw new Error(`XXMI 框架部署失败: ${xxmiResult.error || '未知错误'}`)
+            }
+            await removePath(sourceDir).catch(() => {})
+          }
         }
       }
+
+      if (existingForPlatform) {
+        modRecord.name = resolveImportName(input) || modRecord.name
+        modRecord.platformVersionId = input.platformVersionId || null
+        modRecord.modNumber = input.modNumber || modRecord.modNumber || null
+        modRecord.versionString = input.versionString || modRecord.versionString || null
+        modRecord.importedAt = new Date().toISOString()
+      }
+
+      if (!isXxmiPackage) {
+        const manifest = await buildManifest(modRecord)
+        modRecord.fileCount = manifest.fileCount
+        await writeManifest(modDir, manifest)
+      } else {
+        modRecord.fileCount = 0
+      }
+
+      state.mods[modRecord.id] = modRecord
+      await saveState(dirs, state)
+
+      if (isXxmiPackage) {
+        return toSummary(modRecord, [])
+      }
+
+      const cache = new Map<string, ManifestIndex>()
+      const conflicts = await computeConflictPaths(state, modRecord, cache)
+      return toSummary(modRecord, conflicts)
+    } finally {
+      await removePath(tempRoot)
     }
-
-    if (existingForPlatform) {
-      modRecord.name = resolveImportName(input) || modRecord.name
-      modRecord.platformVersionId = input.platformVersionId || null
-      modRecord.modNumber = input.modNumber || modRecord.modNumber || null
-      modRecord.importedAt = new Date().toISOString()
-    }
-
-    // XXMI 不需要 manifest (它不走模组哈希校验系统)
-    if (!isXxmiPackage) {
-      const manifest = await buildManifest(modRecord)
-      modRecord.fileCount = manifest.fileCount
-      await writeManifest(modDir, manifest)
-    } else {
-      modRecord.fileCount = 0
-    }
-
-    state.mods[modRecord.id] = modRecord
-    await saveState(dirs, state)
-
-    // XXMI 没有 manifest, computeConflictPaths 会报 ENOENT, 跳过冲突检测
-    if (isXxmiPackage) {
-      return toSummary(modRecord, [])
-    }
-
-    const cache = new Map<string, ManifestIndex>()
-    const conflicts = await computeConflictPaths(state, modRecord, cache)
-    return toSummary(modRecord, conflicts)
-  } finally {
-    await removePath(tempRoot)
-  }
+  })
 }
 
 export async function importDownloadedArchive(app: Electron.App, input: any, modsRootDir: string, backupsRootDir?: string) {
@@ -387,11 +443,31 @@ export async function listManagedMods(app: Electron.App, input: ListInput, modsR
   })
 }
 
-// --- 安装 ---
+// --- 二游 XXMI 安装 / 卸载 / 启停 ---
 
-// 二游安装策略: 复制 mod 库目录到 XXMI MI Mods 目录
-// 不用 owners 栈/备份/冲突检测, XXMI 自己管 Mods/ 下的加载顺序
-// 同名冲突改名: <folderName> 已存在则用 <folderName>_1, _2... (用户要并存不同 mod 的场景)
+async function findAvailableMiFolderName(modsDir: string, baseFolderName: string, disabled: boolean): Promise<string> {
+  const cleanBase = baseFolderName.startsWith(XXMI_DISABLED_PREFIX)
+    ? baseFolderName.slice(XXMI_DISABLED_PREFIX.length) || 'Mod'
+    : baseFolderName || 'Mod'
+  const formatCandidate = (suffix?: number) => {
+    const core = suffix ? `${cleanBase}_${suffix}` : cleanBase
+    return disabled ? `${XXMI_DISABLED_PREFIX}${core}` : core
+  }
+  const siblingOccupied = async (suffix?: number) => {
+    const core = suffix ? `${cleanBase}_${suffix}` : cleanBase
+    return (await pathExists(path.join(modsDir, core))) ||
+      (await pathExists(path.join(modsDir, `${XXMI_DISABLED_PREFIX}${core}`)))
+  }
+  if (!(await siblingOccupied())) {
+    return formatCandidate()
+  }
+  let counter = 1
+  while (await siblingOccupied(counter)) {
+    counter += 1
+  }
+  return formatCandidate(counter)
+}
+
 async function installToMiMods(
   app: Electron.App,
   modRecord: ModRecord,
@@ -399,38 +475,28 @@ async function installToMiMods(
   state: ModState,
   dirs: GameDirs,
 ): Promise<{ ok: boolean; error?: string; mod?: ModSummary }> {
-  const appBaseDir = getAppBaseDir(app)
-  const miDir = getMiDirFromBase(appBaseDir, miName)
-  // 和 getXxmiFrameworkInfo 的判断对齐: hasDll || hasCore
-  // d3d11.dll 是运行时注入 DLL, Core/<miName> 是核心代码, 两者有其一即算已安装
+  const frameworksRoot = resolveFrameworksRootDir(app)
+  const miDir = getMiDirFromFrameworksRoot(frameworksRoot, miName)
   const hasDll = fs.existsSync(path.join(miDir, 'd3d11.dll'))
   const hasCore = fs.existsSync(path.join(miDir, 'Core', miName))
   if (!hasDll && !hasCore) {
     return { ok: false, error: `XXMI ${miName} 未安装，请先导入 XXMI 便携包` }
   }
 
-  const modsDir = getMiModsDirFromBase(appBaseDir, miName)
+  const modsDir = getMiModsDirFromFrameworksRoot(frameworksRoot, miName)
   await ensureDir(modsDir)
 
-  // 同名改名: 若目录已被其他 mod 占用, 找一个可用的名字
-  let targetName = modRecord.folderName
-  if (await pathExists(path.join(modsDir, targetName))) {
-    let counter = 1
-    while (await pathExists(path.join(modsDir, `${modRecord.folderName}_${counter}`))) {
-      counter += 1
-    }
-    targetName = `${modRecord.folderName}_${counter}`
-  }
-  const targetDir = path.join(modsDir, targetName)
-
-  // 若同一 mod 已装过 (miTargetDir 指向旧目录), 先清理旧的
-  if (modRecord.miTargetDir && modRecord.miTargetDir !== targetDir) {
+  if (modRecord.miTargetDir) {
     await removePath(modRecord.miTargetDir).catch(() => {})
   }
+
+  const targetName = await findAvailableMiFolderName(modsDir, modRecord.folderName, false)
+  const targetDir = path.join(modsDir, targetName)
 
   await copyDirectoryContents(path.join(modRecord.libraryPath, 'source'), targetDir)
 
   modRecord.installed = true
+  modRecord.enabled = true
   modRecord.installedAt = new Date().toISOString()
   modRecord.miTargetDir = targetDir
   state.mods[modRecord.id] = modRecord
@@ -439,14 +505,11 @@ async function installToMiMods(
   return { ok: true, mod: toSummary(modRecord, []) }
 }
 
-// 二游卸载策略: 从 MI Mods 目录删除
 async function uninstallFromMiMods(
   modRecord: ModRecord,
   state: ModState,
   dirs: GameDirs,
 ): Promise<{ ok: boolean; error?: string; mod?: ModSummary }> {
-  // miTargetDir 不存在 (XXMI 被删/mod 目录被手动清理) -> removePath 的 force 会静默忽略, 视为已卸载
-  // 真正的删除失败 (EPERM/EBUSY) 必须保留 installed 状态并返回错误, 不能报告成功
   if (modRecord.miTargetDir) {
     try {
       await removePath(modRecord.miTargetDir)
@@ -458,6 +521,7 @@ async function uninstallFromMiMods(
     }
   }
   modRecord.installed = false
+  modRecord.enabled = false
   modRecord.installedAt = null
   modRecord.miTargetDir = null
   state.mods[modRecord.id] = modRecord
@@ -466,170 +530,316 @@ async function uninstallFromMiMods(
   return { ok: true, mod: toSummary(modRecord, []) }
 }
 
-export async function installManagedMod(app: Electron.App, input: InstallInput, modsRootDir: string, backupsRootDir?: string) {
+export async function toggleManagedModEnabled(
+  app: Electron.App,
+  input: ToggleEnabledInput,
+  modsRootDir: string,
+  backupsRootDir?: string,
+): Promise<{ ok: boolean; error?: string; mod?: ModSummary }> {
   const dirs = getGameDirs(app, input.gameName, modsRootDir, backupsRootDir)
-  const state = await loadState(dirs, input.gameId, input.gameName)
-  const modRecord = state.mods[input.modId]
 
-  if (!modRecord) return { ok: false, error: '模组不存在', conflicts: [], installedPaths: 0 }
+  return withStateLock(dirs, async () => {
+    const state = await loadState(dirs, input.gameId, input.gameName)
+    const modRecord = state.mods[input.modId]
+    if (!modRecord) return { ok: false, error: '模组不存在' }
+    if (!modRecord.installed) return { ok: false, error: '模组尚未安装' }
 
-  // 分流: 二游走 MI Mods 策略, 其他走 overlay 覆盖策略
-  const miName = resolveMiNameByGameName(input.gameName)
-  if (miName) {
-    const result = await installToMiMods(app, modRecord, miName, state, dirs)
-    if (!result.ok) return { ok: false, error: result.error, conflicts: [], installedPaths: 0 }
-    return { ok: true, conflicts: [], installedPaths: 1, mod: result.mod }
-  }
-
-  assertManagedGamePath(state, input.gamePath)
-
-  const manifestIndex = await getManifestIndexByModId(state, input.modId, new Map())
-  if (!manifestIndex.manifest.files?.length) return { ok: false, error: '模组文件清单为空', conflicts: [], installedPaths: 0 }
-
-  const cache = new Map<string, ManifestIndex>([[input.modId, manifestIndex]])
-  const stagedRecords: [string, any][] = []
-  const stagedWrites: { sourcePath: string; targetPath: string }[] = []
-  const conflicts: string[] = []
-
-  for (const file of manifestIndex.manifest.files) {
-    if (shouldSkipInstallFile(file.relativePath)) continue
-    const key = String(file.relativePath || '').toLowerCase()
-    const targetPath = resolveGamePathTarget(input.gamePath, file.relativePath)
-    const sourcePath = path.join(modRecord.libraryPath, 'source', ...file.relativePath.split('/'))
-    const currentRecord = state.files[key]
-      ? deepClone(state.files[key])
-      : { relativePath: file.relativePath, owners: [], original: null }
-
-    if (currentRecord.owners.length > 0) {
-      await ensureRecordMatchesActiveFile(currentRecord, state, cache, input.gamePath)
-      const previousOwnerId = currentRecord.owners[currentRecord.owners.length - 1]
-      if (previousOwnerId !== input.modId) {
-        const previousManifest = await getManifestIndexByModId(state, previousOwnerId, cache)
-        const previousFile = previousManifest.filesByKey.get(key)
-        if (!previousFile || previousFile.sha256 !== file.sha256) conflicts.push(file.relativePath)
-      }
-    } else {
-      const targetExists = await pathExists(targetPath)
-      if (targetExists) {
-        const backupRelativePath = `${createStableHash(file.relativePath)}${path.extname(file.relativePath)}`
-        const backupPath = path.join(dirs.backupsDir, backupRelativePath)
-        if (!(await pathExists(backupPath))) await copyFileSafe(targetPath, backupPath)
-        currentRecord.original = { type: 'file', backupRelativePath }
-      } else {
-        currentRecord.original = { type: 'absent' }
-      }
+    const miName = resolveMiNameByGameName(input.gameName)
+    if (!miName) {
+      return { ok: false, error: '当前游戏使用覆盖式安装，请直接使用安装/卸载切换' }
     }
 
-    currentRecord.owners = currentRecord.owners.filter((id: string) => id !== input.modId)
-    currentRecord.owners.push(input.modId)
-    stagedRecords.push([key, currentRecord])
-    stagedWrites.push({ sourcePath, targetPath })
-  }
+    const currentEnabled = modRecord.enabled !== false
+    if (currentEnabled === input.enabled) {
+      return { ok: true, mod: toSummary(modRecord, []) }
+    }
 
-  for (const item of stagedWrites) await copyFileSafe(item.sourcePath, item.targetPath)
-  for (const [key, record] of stagedRecords) state.files[key] = record
+    const currentDir = modRecord.miTargetDir
+    if (!currentDir || !(await pathExists(currentDir))) {
+      return { ok: false, error: '未找到已安装的 XXMI 模组目录，请重新安装该模组' }
+    }
 
-  modRecord.installed = true
-  modRecord.installedAt = new Date().toISOString()
-  modRecord.lastGamePath = input.gamePath
-  state.mods[input.modId] = modRecord
-  await saveState(dirs, state)
+    const parentDir = path.dirname(currentDir)
+    const currentBase = path.basename(currentDir)
+    const strippedBase = currentBase.startsWith(XXMI_DISABLED_PREFIX)
+      ? currentBase.slice(XXMI_DISABLED_PREFIX.length) || modRecord.folderName
+      : currentBase
 
-  return {
-    ok: true,
-    conflicts: conflicts.sort((a, b) => a.localeCompare(b)),
-    installedPaths: stagedWrites.length,
-    mod: toSummary(modRecord, conflicts),
-  }
+    const desiredName = input.enabled ? strippedBase : `${XXMI_DISABLED_PREFIX}${strippedBase}`
+    let nextDir = path.join(parentDir, desiredName)
+    if (path.resolve(nextDir) !== path.resolve(currentDir) && (await pathExists(nextDir))) {
+      const uniqueName = await findAvailableMiFolderName(parentDir, strippedBase, !input.enabled)
+      nextDir = path.join(parentDir, uniqueName)
+    }
+
+    await fsPromises.rename(currentDir, nextDir)
+    modRecord.miTargetDir = nextDir
+    modRecord.enabled = input.enabled
+    state.mods[modRecord.id] = modRecord
+    await saveState(dirs, state)
+
+    return { ok: true, mod: toSummary(modRecord, []) }
+  })
+}
+
+// --- 通用与分流安装 ---
+
+export async function installManagedMod(app: Electron.App, input: InstallInput, modsRootDir: string, backupsRootDir?: string) {
+  const dirs = getGameDirs(app, input.gameName, modsRootDir, backupsRootDir)
+
+  return withStateLock(dirs, async () => {
+    const state = await loadState(dirs, input.gameId, input.gameName)
+    const modRecord = state.mods[input.modId]
+
+    if (!modRecord) return { ok: false, error: '模组不存在', conflicts: [], installedPaths: 0 }
+
+    const miName = resolveMiNameByGameName(input.gameName)
+    if (miName) {
+      const result = await installToMiMods(app, modRecord, miName, state, dirs)
+      if (!result.ok) return { ok: false, error: result.error, conflicts: [], installedPaths: 0 }
+      return { ok: true, conflicts: [], installedPaths: 1, mod: result.mod }
+    }
+
+    assertManagedGamePath(state, input.gamePath)
+
+    const manifestIndex = await getManifestIndexByModId(state, input.modId, new Map())
+    if (!manifestIndex.manifest.files?.length) return { ok: false, error: '模组文件清单为空', conflicts: [], installedPaths: 0 }
+
+    const cache = new Map<string, ManifestIndex>([[input.modId, manifestIndex]])
+    const stagedRecords: [string, any][] = []
+    const stagedWrites: { sourcePath: string; targetPath: string; backupNeeded?: { targetPath: string; backupPath: string } }[] = []
+    const conflicts: string[] = []
+
+    for (const file of manifestIndex.manifest.files) {
+      if (shouldSkipInstallFile(file.relativePath)) continue
+      const key = String(file.relativePath || '').toLowerCase()
+      const targetPath = resolveGamePathTarget(input.gamePath, file.relativePath)
+      const sourcePath = path.join(modRecord.libraryPath, 'source', ...file.relativePath.split('/'))
+      if (!(await pathExists(sourcePath))) {
+        return { ok: false, error: `模组库源文件缺失: ${file.relativePath}`, conflicts: [], installedPaths: 0 }
+      }
+
+      const currentRecord = state.files[key]
+        ? deepClone(state.files[key])
+        : { relativePath: file.relativePath, owners: [], original: null }
+
+      let backupNeeded: { targetPath: string; backupPath: string } | undefined
+      if (currentRecord.owners.length > 0) {
+        await ensureRecordMatchesActiveFile(currentRecord, state, cache, input.gamePath)
+        const previousOwnerId = currentRecord.owners[currentRecord.owners.length - 1]
+        if (previousOwnerId !== input.modId) {
+          const previousManifest = await getManifestIndexByModId(state, previousOwnerId, cache)
+          const previousFile = previousManifest.filesByKey.get(key)
+          if (!previousFile || previousFile.sha256 !== file.sha256) conflicts.push(file.relativePath)
+        }
+      } else {
+        const targetExists = await pathExists(targetPath)
+        if (targetExists) {
+          const backupRelativePath = `${createStableHash(file.relativePath)}${path.extname(file.relativePath)}`
+          const backupPath = path.join(dirs.backupsDir, backupRelativePath)
+          if (!(await pathExists(backupPath))) {
+            backupNeeded = { targetPath, backupPath }
+          }
+          currentRecord.original = { type: 'file', backupRelativePath }
+        } else {
+          currentRecord.original = { type: 'absent' }
+        }
+      }
+
+      currentRecord.owners = currentRecord.owners.filter((id: string) => id !== input.modId)
+      currentRecord.owners.push(input.modId)
+      stagedRecords.push([key, currentRecord])
+      stagedWrites.push({ sourcePath, targetPath, backupNeeded })
+    }
+
+    const txDir = path.join(dirs.tempDir, createId('install-tx'))
+    const appliedSnapshots: DiskSnapshotEntry[] = []
+    try {
+      await ensureDir(txDir)
+      for (const item of stagedWrites) {
+        if (item.backupNeeded && !(await pathExists(item.backupNeeded.backupPath))) {
+          await copyFileSafe(item.backupNeeded.targetPath, item.backupNeeded.backupPath)
+        }
+      }
+      for (let i = 0; i < stagedWrites.length; i += 1) {
+        const item = stagedWrites[i]
+        const snap = await createTargetSnapshot(txDir, i, item.targetPath)
+        await copyFileSafe(item.sourcePath, item.targetPath)
+        appliedSnapshots.push(snap)
+      }
+    } catch (writeErr: any) {
+      await rollbackSnapshots(appliedSnapshots)
+      return {
+        ok: false,
+        error: `安装中途失败，已自动回滚游戏目录：${writeErr?.message || '文件写入失败'}`,
+        conflicts: [],
+        installedPaths: 0,
+      }
+    } finally {
+      await removePath(txDir).catch(() => {})
+    }
+
+    for (const [key, record] of stagedRecords) state.files[key] = record
+
+    modRecord.installed = true
+    modRecord.enabled = true
+    modRecord.installedAt = new Date().toISOString()
+    modRecord.lastGamePath = input.gamePath
+    state.mods[input.modId] = modRecord
+    await saveState(dirs, state)
+
+    return {
+      ok: true,
+      conflicts: conflicts.sort((a, b) => a.localeCompare(b)),
+      installedPaths: stagedWrites.length,
+      mod: toSummary(modRecord, conflicts),
+    }
+  })
 }
 
 // --- 卸载 ---
 
 export async function uninstallManagedMod(app: Electron.App, input: UninstallInput, modsRootDir: string, backupsRootDir?: string) {
   const dirs = getGameDirs(app, input.gameName, modsRootDir, backupsRootDir)
-  const state = await loadState(dirs, input.gameId, input.gameName)
-  const modRecord = state.mods[input.modId]
 
-  if (!modRecord) return { ok: false, error: '模组不存在', restoredPaths: 0 }
+  return withStateLock(dirs, async () => {
+    const state = await loadState(dirs, input.gameId, input.gameName)
+    const modRecord = state.mods[input.modId]
 
-  // 分流: 二游走 MI Mods 卸载, 其他走 overlay 回滚
-  const miName = resolveMiNameByGameName(input.gameName)
-  if (miName) {
-    const result = await uninstallFromMiMods(modRecord, state, dirs)
-    if (!result.ok) return { ok: false, error: result.error, restoredPaths: 0 }
-    return { ok: true, restoredPaths: 1, mod: result.mod }
-  }
+    if (!modRecord) return { ok: false, error: '模组不存在', restoredPaths: 0 }
 
-  assertManagedGamePath(state, input.gamePath)
+    const miName = resolveMiNameByGameName(input.gameName)
+    if (miName) {
+      const result = await uninstallFromMiMods(modRecord, state, dirs)
+      if (!result.ok) return { ok: false, error: result.error, restoredPaths: 0 }
+      return { ok: true, restoredPaths: 1, mod: result.mod }
+    }
 
-  const manifestIndex = await getManifestIndexByModId(state, input.modId, new Map())
-  if (!manifestIndex.manifest.files?.length) {
+    assertManagedGamePath(state, input.gamePath)
+
+    const manifestIndex = await getManifestIndexByModId(state, input.modId, new Map())
+    if (!manifestIndex.manifest.files?.length) {
+      modRecord.installed = false
+      modRecord.enabled = false
+      modRecord.installedAt = null
+      state.mods[input.modId] = modRecord
+      await saveState(dirs, state)
+      return { ok: true, restoredPaths: 0, mod: toSummary(modRecord, []) }
+    }
+
+    const cache = new Map<string, ManifestIndex>([[input.modId, manifestIndex]])
+    const stagedPlan: {
+      key: string
+      record: any
+      targetPath: string
+      restoreAction: { action: 'copy'; sourcePath: string } | { action: 'delete' } | { action: 'noop' }
+    }[] = []
+
+    for (const file of manifestIndex.manifest.files) {
+      const key = String(file.relativePath || '').toLowerCase()
+      const record = state.files[key]
+      if (!record) continue
+
+      const matchCheck = await checkActiveFileMatch(record, state, cache, input.gamePath)
+      if (!matchCheck.matched && !input.force) {
+        throw new Error(matchCheck.reason)
+      }
+
+      const nextRecord = deepClone(record)
+      nextRecord.owners = Array.isArray(nextRecord.owners)
+        ? nextRecord.owners.filter((id: string) => id !== input.modId)
+        : []
+
+      const targetPath = resolveGamePathTarget(input.gamePath, nextRecord.relativePath)
+      let restoreAction: { action: 'copy'; sourcePath: string } | { action: 'delete' } | { action: 'noop' }
+
+      if (!matchCheck.matched && input.force && nextRecord.owners.length === 0) {
+        // 强制卸载且无其他模组共同持有：保留游戏更新后的新原文件，不拿旧备份倒退覆盖
+        restoreAction = { action: 'noop' }
+      } else {
+        restoreAction = resolveRestoreSource(nextRecord, state, dirs)
+        if (restoreAction.action === 'copy' && !(await pathExists(restoreAction.sourcePath))) {
+          if (input.force) {
+            restoreAction = { action: 'noop' }
+          } else {
+            throw new Error(`恢复源文件缺失: ${nextRecord.relativePath}`)
+          }
+        }
+      }
+
+      stagedPlan.push({ key, record: nextRecord, targetPath, restoreAction })
+    }
+
+    const txDir = path.join(dirs.tempDir, createId('uninstall-tx'))
+    const appliedSnapshots: DiskSnapshotEntry[] = []
+    let restoredPaths = 0
+    try {
+      await ensureDir(txDir)
+      for (let i = 0; i < stagedPlan.length; i += 1) {
+        const item = stagedPlan[i]
+        if (item.restoreAction.action === 'noop') continue
+        const snap = await createTargetSnapshot(txDir, i, item.targetPath)
+        if (item.restoreAction.action === 'copy') {
+          await copyFileSafe(item.restoreAction.sourcePath, item.targetPath)
+        } else if (item.restoreAction.action === 'delete') {
+          await removeFileIfExists(item.targetPath)
+        }
+        appliedSnapshots.push(snap)
+        restoredPaths += 1
+      }
+    } catch (restoreErr: any) {
+      await rollbackSnapshots(appliedSnapshots)
+      return {
+        ok: false,
+        error: `卸载中途失败，已自动回滚游戏目录：${restoreErr?.message || '文件恢复失败'}`,
+        restoredPaths: 0,
+      }
+    } finally {
+      await removePath(txDir).catch(() => {})
+    }
+
+    for (const item of stagedPlan) {
+      if (item.record.owners.length === 0) delete state.files[item.key]
+      else state.files[item.key] = item.record
+    }
+
     modRecord.installed = false
+    modRecord.enabled = false
     modRecord.installedAt = null
+    modRecord.lastGamePath = input.gamePath
     state.mods[input.modId] = modRecord
     await saveState(dirs, state)
-    return { ok: true, restoredPaths: 0, mod: toSummary(modRecord, []) }
-  }
 
-  const cache = new Map<string, ManifestIndex>([[input.modId, manifestIndex]])
-  const stagedRecords: { key: string; record: any }[] = []
-  let restoredPaths = 0
-
-  for (const file of manifestIndex.manifest.files) {
-    const key = String(file.relativePath || '').toLowerCase()
-    const record = state.files[key]
-    if (!record) continue
-    await ensureRecordMatchesActiveFile(record, state, cache, input.gamePath)
-    const nextRecord = deepClone(record)
-    nextRecord.owners = Array.isArray(nextRecord.owners) ? nextRecord.owners.filter((id: string) => id !== input.modId) : []
-    stagedRecords.push({ key, record: nextRecord })
-  }
-
-  for (const item of stagedRecords) {
-    await restoreRecordToDisk(item.record, state, cache, dirs, input.gamePath)
-    restoredPaths += 1
-  }
-
-  for (const item of stagedRecords) {
-    if (item.record.owners.length === 0) delete state.files[item.key]
-    else state.files[item.key] = item.record
-  }
-
-  modRecord.installed = false
-  modRecord.installedAt = null
-  modRecord.lastGamePath = input.gamePath
-  state.mods[input.modId] = modRecord
-  await saveState(dirs, state)
-
-  const finalConflicts = await computeConflictPaths(state, modRecord, cache).catch(() => [] as string[])
-  return { ok: true, restoredPaths, mod: toSummary(modRecord, finalConflicts) }
+    const finalConflicts = await computeConflictPaths(state, modRecord, cache).catch(() => [] as string[])
+    return { ok: true, restoredPaths, mod: toSummary(modRecord, finalConflicts) }
+  })
 }
 
 // --- 删除 ---
 
 export async function deleteManagedMod(app: Electron.App, input: DeleteInput, modsRootDir: string, backupsRootDir?: string): Promise<{ ok: boolean; error?: string }> {
   const dirs = getGameDirs(app, input.gameName, modsRootDir, backupsRootDir)
-  const state = await loadState(dirs, input.gameId, input.gameName)
-  const modRecord = state.mods[input.modId]
 
-  if (!modRecord) return { ok: false, error: '模组不存在' }
-  if (modRecord.installed) return { ok: false, error: '请先卸载后再删除' }
+  return withStateLock(dirs, async () => {
+    const state = await loadState(dirs, input.gameId, input.gameName)
+    const modRecord = state.mods[input.modId]
 
-  // 清理 state.files 中该模组的所有权记录, 避免留下孤儿引用
-  for (const key of Object.keys(state.files)) {
-    const record = state.files[key]
-    if (record && Array.isArray(record.owners)) {
-      record.owners = record.owners.filter(id => id !== input.modId)
-      if (record.owners.length === 0) delete state.files[key]
+    if (!modRecord) return { ok: false, error: '模组不存在' }
+    if (modRecord.installed) return { ok: false, error: '请先卸载后再删除' }
+
+    for (const key of Object.keys(state.files)) {
+      const record = state.files[key]
+      if (record && Array.isArray(record.owners)) {
+        record.owners = record.owners.filter(id => id !== input.modId)
+        if (record.owners.length === 0) delete state.files[key]
+      }
     }
-  }
 
-  // 删除模组库目录
-  await removePath(modRecord.libraryPath)
+    await removePath(modRecord.libraryPath)
 
-  // 删除记录
-  delete state.mods[input.modId]
-  await saveState(dirs, state)
+    delete state.mods[input.modId]
+    await saveState(dirs, state)
 
-  return { ok: true }
+    return { ok: true }
+  })
 }

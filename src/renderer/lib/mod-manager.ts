@@ -17,6 +17,8 @@ export interface ManagedModSummary {
   platformModId?: string | null
   platformVersionId?: string | null
   modNumber?: string | null
+  versionString?: string | null
+  enabled?: boolean
 }
 
 export interface ImportExternalModInput {
@@ -65,6 +67,20 @@ export interface UninstallManagedModInput {
   gameName: string
   modId: string
   gamePath: string
+  force?: boolean
+}
+
+export interface ToggleManagedModEnabledInput {
+  gameId: string
+  gameName: string
+  modId: string
+  enabled: boolean
+}
+
+export interface ToggleManagedModEnabledResult {
+  ok: boolean
+  error?: string
+  mod?: ManagedModSummary
 }
 
 export interface UninstallManagedModResult {
@@ -103,6 +119,10 @@ export async function installManagedMod(input: InstallManagedModInput) {
 
 export async function uninstallManagedMod(input: UninstallManagedModInput) {
   return window.electronAPI.uninstallManagedMod(input)
+}
+
+export async function toggleManagedModEnabled(input: ToggleManagedModEnabledInput) {
+  return window.electronAPI.toggleManagedModEnabled(input)
 }
 
 export async function deleteManagedMod(input: DeleteManagedModInput) {
