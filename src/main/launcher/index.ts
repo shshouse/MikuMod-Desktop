@@ -4,7 +4,6 @@ export {
   writeGameFolderToConfig,
   getGameFolderFromConfig,
   launchGameWithXxmi,
-  installModToXxmiMi,
   getXxmiMiModsDir,
   getAllXxmiMiModsDirs,
   uninstallXxmiFramework,

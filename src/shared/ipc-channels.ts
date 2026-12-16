@@ -22,7 +22,6 @@ export const IpcChannels = {
     writeFile: 'write-file',
     scanDirectory: 'scan-directory',
     deleteFile: 'delete-file',
-    copyFile: 'copy-file',
   },
   download: {
     start: 'start-download',

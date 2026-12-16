@@ -3,8 +3,7 @@ import fs from 'fs'
 import fsPromises from 'fs/promises'
 import { spawn } from 'child_process'
 import { shell } from 'electron'
-import { getDesktopPaths } from '../core/paths'
-import { getAppBaseDir } from '../mod-manager/state'
+import { getDesktopPaths, resolveAppBaseDir } from '../core/paths'
 import { ensureDir, pathExists, copyFileSafe, copyDirectoryContents, removePath, extractArchive, resolveContentRoot, createId } from '../mod-manager/utils'
 import {
   XXMI_LAUNCHER_EXE,
@@ -26,7 +25,7 @@ export function resolveFrameworksRootDir(app: Electron.App): string {
   try {
     return getDesktopPaths().frameworksDir
   } catch {
-    return path.join(getAppBaseDir(app), XXMI_FRAMEWORKS_DIR)
+    return path.join(resolveAppBaseDir(app), XXMI_FRAMEWORKS_DIR)
   }
 }
 
@@ -190,36 +189,6 @@ function findMiRuntimeNames(xxmiDir: string): XxmiRuntimeName[] {
     .map(e => e.name as XxmiRuntimeName)
 }
 
-function getMiVersion(miDir: string): string | null {
-  const coreDir = path.join(miDir, 'Core', path.basename(miDir))
-  const versionFile = path.join(coreDir, 'main.ini')
-  if (!fs.existsSync(versionFile)) {
-    if (miDir.includes('WWMI')) {
-      const wwVersionFile = path.join(coreDir, 'WuWa-Model-Importer.ini')
-      if (fs.existsSync(wwVersionFile)) return readIniValue(wwVersionFile, 'Version', 'version') ?? null
-    }
-    return null
-  }
-  return readIniValue(versionFile, 'Version', 'version') ?? null
-}
-
-function readIniValue(filePath: string, section: string, key: string): string | null {
-  try {
-    const raw = fs.readFileSync(filePath, 'utf-8')
-    let inSection = false
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim()
-      if (trimmed === `[${section}]`) { inSection = true; continue }
-      if (trimmed.startsWith('[') && inSection) break
-      if (inSection) {
-        const eq = trimmed.indexOf('=')
-        if (eq > 0 && trimmed.slice(0, eq).trim() === key) return trimmed.slice(eq + 1).trim()
-      }
-    }
-  } catch {}
-  return null
-}
-
 function countMiMods(modsDir: string): number {
   if (!fs.existsSync(modsDir)) return 0
   return fs.readdirSync(modsDir, { withFileTypes: true })
@@ -341,15 +310,6 @@ export async function getXxmiFrameworkInfo(app: Electron.App): Promise<XxmiFrame
   }
 }
 
-export async function getMiVersionForGame(
-  app: Electron.App,
-  gameName: string,
-): Promise<string | null> {
-  const miName = resolveMiNameByGameName(gameName)
-  if (!miName) return null
-  return getMiVersion(getMiDir(app, miName))
-}
-
 export async function launchGameWithXxmi(
   app: Electron.App,
   gameName: string,
@@ -411,27 +371,6 @@ export async function launchGameWithXxmi(
       }
     })
   })
-}
-
-export async function installModToXxmiMi(
-  app: Electron.App,
-  miName: XxmiRuntimeName,
-  modSourceDir: string,
-  modName?: string,
-): Promise<{ success: boolean; targetDir: string; error?: string }> {
-  const miDir = getMiDir(app, miName)
-  const modsDir = getMiModsDir(app, miName)
-
-  const hasDll = fs.existsSync(path.join(miDir, 'd3d11.dll'))
-  if (!hasDll) {
-    return { success: false, targetDir: '', error: `XXMI ${miName} 未安装，请先导入 XXMI 便携包` }
-  }
-
-  const targetDir = path.join(modsDir, modName || path.basename(modSourceDir))
-  await ensureDir(targetDir)
-  await copyDirectoryContents(modSourceDir, targetDir)
-
-  return { success: true, targetDir }
 }
 
 export async function getXxmiMiModsDir(

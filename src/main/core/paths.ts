@@ -12,14 +12,16 @@ export interface DesktopPaths {
   frameworksDir: string
 }
 
-function getAppBaseDir() {
-  return app.isPackaged ? path.dirname(app.getPath('exe')) : path.resolve(__dirname, '..')
+export type PathAppAdapter = Pick<Electron.App, 'isPackaged' | 'getPath'>
+export type InitPathAppAdapter = PathAppAdapter & Pick<Electron.App, 'setPath'>
+
+export function resolveAppBaseDir(targetApp: PathAppAdapter = app) {
+  return targetApp.isPackaged ? path.dirname(targetApp.getPath('exe')) : path.resolve(__dirname, '../..')
 }
 
 function canWriteDirectory(dirPath: string) {
   try {
     fs.mkdirSync(dirPath, { recursive: true })
-    if (!app.isPackaged) return true
     const testPath = path.join(dirPath, `.write-test-${process.pid}`)
     fs.writeFileSync(testPath, 'ok')
     fs.unlinkSync(testPath)
@@ -29,30 +31,39 @@ function canWriteDirectory(dirPath: string) {
 
 let _paths: DesktopPaths | null = null
 
-export function initializeDesktopPaths(): DesktopPaths {
-  if (_paths) return _paths
-  const appDir = getAppBaseDir()
+export function buildDesktopPaths(targetApp: PathAppAdapter): DesktopPaths {
+  const appDir = resolveAppBaseDir(targetApp)
+  const fallbackDataDir = targetApp.getPath('userData')
+
+  // 开发态律走系统 userData，避免把会话与模组缓存写进仓库或 out/ 构建产物目录
+  const usePortableDirs = targetApp.isPackaged
   const preferredDataDir = path.join(appDir, 'data')
-  const fallbackDataDir = app.getPath('userData')
-  const dataDir = canWriteDirectory(preferredDataDir) ? preferredDataDir : fallbackDataDir
+  const dataDir = usePortableDirs && canWriteDirectory(preferredDataDir) ? preferredDataDir : fallbackDataDir
   const logsDir = path.join(dataDir, 'logs')
   const certsDir = path.join(dataDir, 'certs')
+
   const preferredModsDir = path.join(appDir, 'mods')
-  const modsDir = canWriteDirectory(preferredModsDir) ? preferredModsDir : path.join(dataDir, 'mods')
+  const modsDir = usePortableDirs && canWriteDirectory(preferredModsDir) ? preferredModsDir : path.join(dataDir, 'mods')
   const preferredBackupsDir = path.join(appDir, 'backups')
-  const backupsDir = canWriteDirectory(preferredBackupsDir) ? preferredBackupsDir : path.join(dataDir, 'backups')
+  const backupsDir = usePortableDirs && canWriteDirectory(preferredBackupsDir) ? preferredBackupsDir : path.join(dataDir, 'backups')
   const preferredFrameworksDir = path.join(appDir, 'frameworks')
-  const frameworksDir = canWriteDirectory(preferredFrameworksDir) ? preferredFrameworksDir : path.join(dataDir, 'frameworks')
+  const frameworksDir = usePortableDirs && canWriteDirectory(preferredFrameworksDir) ? preferredFrameworksDir : path.join(dataDir, 'frameworks')
 
   fs.mkdirSync(dataDir, { recursive: true })
   fs.mkdirSync(logsDir, { recursive: true })
   fs.mkdirSync(modsDir, { recursive: true })
   fs.mkdirSync(backupsDir, { recursive: true })
   fs.mkdirSync(frameworksDir, { recursive: true })
-  app.setPath('userData', dataDir)
-  app.setPath('logs', logsDir)
 
-  _paths = { appDir, dataDir, logsDir, modsDir, backupsDir, certsDir, frameworksDir }
+  return { appDir, dataDir, logsDir, modsDir, backupsDir, certsDir, frameworksDir }
+}
+
+export function initializeDesktopPaths(targetApp: InitPathAppAdapter = app): DesktopPaths {
+  if (_paths) return _paths
+  const resolved = buildDesktopPaths(targetApp)
+  targetApp.setPath('userData', resolved.dataDir)
+  targetApp.setPath('logs', resolved.logsDir)
+  _paths = resolved
   return _paths
 }
 

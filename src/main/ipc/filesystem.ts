@@ -99,16 +99,6 @@ export function registerFilesystemIPC() {
     } catch (error) { console.error(`scan-directory error (${dirPath}):`, error); return [] }
   })
 
-  ipcMain.handle(IpcChannels.filesystem.copyFile, async (_e, srcPath: string, destPath: string) => {
-    try {
-      if (!isPathAllowed(srcPath)) { console.warn(`copy-file src blocked: ${srcPath}`); return false }
-      if (!isPathAllowed(destPath)) { console.warn(`copy-file dest blocked: ${destPath}`); return false }
-      await fsPromises.mkdir(path.dirname(destPath), { recursive: true })
-      await fsPromises.copyFile(srcPath, destPath)
-      return true
-    } catch (error) { console.error(`copy-file error (${srcPath} -> ${destPath}):`, error); return false }
-  })
-
   ipcMain.handle(IpcChannels.filesystem.deleteFile, async (_e, filePath: string) => {
     try {
       if (!isPathAllowed(filePath)) { console.warn(`delete-file blocked: ${filePath}`); return false }

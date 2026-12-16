@@ -1,21 +1,18 @@
 import path from 'path'
 import fsPromises from 'fs/promises'
+import { resolveAppBaseDir } from '../core/paths'
 import { STATE_VERSION } from './constants'
 import { sanitizeSegment, ensureDir, pathExists, copyFileSafe, removeFileIfExists, createId } from './utils'
 import type { GameDirs, ModState } from './types'
 
-export function getAppBaseDir(app: Electron.App) {
-  return app.isPackaged ? path.dirname(app.getPath('exe')) : path.resolve(__dirname, '..')
-}
-
 export function getGameDirs(app: Electron.App, gameName: string, modsRootDir?: string, backupsRootDir?: string): GameDirs {
-  const rootDir = path.resolve(modsRootDir || path.join(getAppBaseDir(app), 'mods'))
+  const rootDir = path.resolve(modsRootDir || path.join(resolveAppBaseDir(app), 'mods'))
   const gameFolder = sanitizeSegment(gameName)
   // 非 USER 游戏的 mod 统一进 mods/<gameFolder>/, 不再散落 mods/ 根
   const gameDir = gameName === 'USER' ? path.join(rootDir, 'user') : path.join(rootDir, gameFolder)
   const systemDir = gameName === 'USER' ? path.join(gameDir, '_system') : path.join(gameDir, '_system')
 
-  const backupsRoot = path.resolve(backupsRootDir || path.join(getAppBaseDir(app), 'backups'))
+  const backupsRoot = path.resolve(backupsRootDir || path.join(resolveAppBaseDir(app), 'backups'))
   const backupsDir = path.join(backupsRoot, gameFolder)
 
   return {
