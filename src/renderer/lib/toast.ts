@@ -6,18 +6,19 @@ export interface ToastPayload {
   duration?: number
 }
 
-const TOAST_EVENT = "mikumod-toast"
+type ToastListener = (payload: ToastPayload) => void
+
+const listeners = new Set<ToastListener>()
 
 export function showToast(payload: ToastPayload) {
-  if (typeof window === "undefined") return
-  window.dispatchEvent(new CustomEvent<ToastPayload>(TOAST_EVENT, { detail: payload }))
+  for (const listener of listeners) {
+    listener(payload)
+  }
 }
 
-export function onToast(listener: (payload: ToastPayload) => void) {
-  const handler = (event: Event) => {
-    listener((event as CustomEvent<ToastPayload>).detail)
+export function onToast(listener: ToastListener) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
   }
-
-  window.addEventListener(TOAST_EVENT, handler)
-  return () => window.removeEventListener(TOAST_EVENT, handler)
 }

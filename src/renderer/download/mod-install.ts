@@ -1,8 +1,7 @@
 import { fetchModDetail, getDownloadToken } from "@/lib/api"
 import type { ModDetailSummary, ModDependencySummary, ModVersionSummary } from "@/lib/api"
-import { listManagedMods, installManagedMod } from "@/lib/mod-manager"
-import type { ManagedModSummary } from "@/lib/mod-manager"
-import { useDownloadStore, XXMI_IMPORT_MARKER } from "@/store/download"
+import type { ManagedModSummary } from "@shared/electron-api"
+import { useDownloadStore, XXMI_IMPORT_MARKER } from "./download-store"
 import { showToast } from "@/lib/toast"
 import { showConfirm } from "@/lib/confirm"
 
@@ -81,7 +80,7 @@ export async function queueOneClickInstall({ detail, selectedVersionId, resolveG
   const versionString = selectedVersion?.version || undefined
   const deps = (mod.dependencies || []).filter((d: ModDependencySummary) => d.dependency_type === "required" && d.mod_id)
   let managed: ManagedModSummary[] = []
-  try { managed = await listManagedMods(gameId, gameName) } catch { /* empty */ }
+  try { managed = await window.electronAPI.listManagedMods({ gameId, gameName }) } catch { /* empty */ }
   const managedByPlatformId = new Map(managed.filter((m) => m.platformModId).map((m) => [m.platformModId!, m]))
   const needInstall: ManagedModSummary[] = []
   const needDownload: ModDependencySummary[] = []
@@ -102,7 +101,7 @@ export async function queueOneClickInstall({ detail, selectedVersionId, resolveG
     if (!confirmed) return { status: "cancelled" }
   }
   for (const local of needInstall) {
-    const result = await installManagedMod({ gameId, gameName, modId: local.id, gamePath })
+    const result = await window.electronAPI.installManagedMod({ gameId, gameName, modId: local.id, gamePath })
     if (!result.ok) throw new Error(result.error || `前置模组安装失败: ${local.name}`)
   }
   const depTaskIds: string[] = []
@@ -145,7 +144,7 @@ export async function queueXxmiInstall(input: {
     showToast({ message: "XXMI 包含前置模组，请通过普通安装流程安装", type: "info" })
     return { status: "cancelled" }
   }
-  const managed = await listManagedMods(XXMI_GAME_ID, XXMI_GAME_NAME).catch(() => [])
+  const managed = await window.electronAPI.listManagedMods({ gameId: XXMI_GAME_ID, gameName: XXMI_GAME_NAME }).catch(() => [])
   const local = managed.find((m) => m.platformModId === mod.id)
   if (local?.installed) {
     showToast({ message: "XXMI 已安装", type: "info" })

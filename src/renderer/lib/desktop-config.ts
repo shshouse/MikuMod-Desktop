@@ -32,6 +32,7 @@ async function readConfigFile(): Promise<Record<string, string>> {
   if (!dir) return {}
   try {
     const raw = await window.electronAPI.readFile(`${dir}\\${CONFIG_FILENAME}`)
+    if (!raw) return {}
     const parsed = JSON.parse(raw)
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, string> : {}
   } catch { return {} }

@@ -91,13 +91,10 @@ function getSupabaseClient() {
 
 export const supabase = getSupabaseClient()
 
-export async function signOutDesktop() {
+export async function signOutSupabaseLocal() {
   try {
     await supabase.auth.signOut({ scope: "local" })
   } finally {
     clearStoredSupabaseSessions()
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("mikumod-auth-signed-out"))
-    }
   }
 }

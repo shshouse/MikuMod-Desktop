@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils"
-import { useDownloadStore } from "@/store/download"
+import { useDownloadStore } from "@/download/download-store"
 import {
   Gamepad2,
   Download,

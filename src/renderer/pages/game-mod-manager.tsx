@@ -3,11 +3,10 @@ import { AlertTriangle, Archive, ArrowUpCircle, CheckCircle2, ExternalLink, Fold
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { fetchModsByGame } from "@/lib/api"
-import { importExternalMod, installManagedMod, listManagedMods, uninstallManagedMod, toggleManagedModEnabled, deleteManagedMod, resetManagedModState } from "@/lib/mod-manager"
-import type { ManagedModSummary } from "@/lib/mod-manager"
-import { queueOneClickInstallByModNumber, showOneClickInstallError } from "@/lib/mod-install"
+import type { ManagedModSummary } from "@shared/electron-api"
+import { queueOneClickInstallByModNumber, showOneClickInstallError } from "@/download/mod-install"
 import { showConfirm } from "@/lib/confirm"
-import { useDownloadStore } from "@/store/download"
+import { useDownloadStore } from "@/download/download-store"
 
 interface GameModManagerPageProps {
   gameId: string
@@ -87,7 +86,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
   const loadManagedMods = useCallback(async () => {
     setIsManagedLoading(true)
     try {
-      const items = await listManagedMods(gameId, gameName)
+      const items = await window.electronAPI.listManagedMods({ gameId, gameName })
       setManagedMods(items)
       setManagedStateCorrupted(false)
     } catch (error) {
@@ -110,7 +109,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
       cancelText: "取消",
     })
     if (!confirmed) return
-    const result = await resetManagedModState(gameId, gameName)
+    const result = await window.electronAPI.resetManagedModState({ gameId, gameName })
     if (!result.ok) {
       setNotice({ tone: "error", text: result.error || "重置状态失败" })
       return
@@ -231,7 +230,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
 
     setBusyAction("import-archive")
     try {
-      await importExternalMod({
+      await window.electronAPI.importExternalMod({
         gameId,
         gameName,
         sourcePath,
@@ -254,7 +253,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
 
     setBusyAction("import-folder")
     try {
-      await importExternalMod({
+      await window.electronAPI.importExternalMod({
         gameId,
         gameName,
         sourcePath,
@@ -278,7 +277,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
 
     setBusyAction(`install:${modId}`)
     try {
-      const result = await installManagedMod({
+      const result = await window.electronAPI.installManagedMod({
         gameId,
         gameName,
         modId,
@@ -313,7 +312,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
 
     setBusyAction(`uninstall:${modId}`)
     try {
-      const result = await uninstallManagedMod({
+      const result = await window.electronAPI.uninstallManagedMod({
         gameId,
         gameName,
         modId,
@@ -356,7 +355,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
     const nextEnabled = mod.enabled === false
     setBusyAction(`toggle:${mod.id}`)
     try {
-      const result = await toggleManagedModEnabled({
+      const result = await window.electronAPI.toggleManagedModEnabled({
         gameId,
         gameName,
         modId: mod.id,
@@ -387,7 +386,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
 
     setBusyAction(`delete:${modId}`)
     try {
-      const result = await deleteManagedMod({ gameId, gameName, modId })
+      const result = await window.electronAPI.deleteManagedMod({ gameId, gameName, modId })
 
       if (!result.ok) {
         setNotice({ tone: "error", text: result.error || "删除失败" })

@@ -5,31 +5,42 @@ export interface ConfirmOptions {
   cancelText?: string
 }
 
-type ConfirmResolver = (confirmed: boolean) => void
+interface PendingConfirm {
+  options: ConfirmOptions
+  resolve: (confirmed: boolean) => void
+}
 
-const CONFIRM_EVENT = "mikumod-confirm"
+type ConfirmListener = (options: ConfirmOptions | null) => void
 
-let activeResolver: ConfirmResolver | null = null
+const queue: PendingConfirm[] = []
+let activeListener: ConfirmListener | null = null
+
+function notifyActive() {
+  activeListener?.(queue[0]?.options ?? null)
+}
 
 export function showConfirm(options: ConfirmOptions): Promise<boolean> {
-  if (activeResolver) activeResolver(false)
   return new Promise<boolean>((resolve) => {
-    activeResolver = resolve
-    window.dispatchEvent(new CustomEvent<ConfirmOptions>(CONFIRM_EVENT, { detail: options }))
+    queue.push({ options, resolve })
+    if (queue.length === 1) {
+      notifyActive()
+    }
   })
 }
 
 export function resolveConfirm(confirmed: boolean) {
-  if (!activeResolver) return
-  const r = activeResolver
-  activeResolver = null
-  r(confirmed)
+  const current = queue.shift()
+  if (!current) return
+  notifyActive()
+  current.resolve(confirmed)
 }
 
-export function onConfirm(listener: (options: ConfirmOptions) => void) {
-  const handler = (event: Event) => {
-    listener((event as CustomEvent<ConfirmOptions>).detail)
+export function onConfirm(listener: ConfirmListener) {
+  activeListener = listener
+  notifyActive()
+  return () => {
+    if (activeListener === listener) {
+      activeListener = null
+    }
   }
-  window.addEventListener(CONFIRM_EVENT, handler)
-  return () => window.removeEventListener(CONFIRM_EVENT, handler)
 }

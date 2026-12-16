@@ -4,7 +4,7 @@ import fsPromises from 'fs/promises'
 import { spawn } from 'child_process'
 import { shell } from 'electron'
 import { getDesktopPaths, resolveAppBaseDir } from '../core/paths'
-import { ensureDir, pathExists, copyFileSafe, copyDirectoryContents, removePath, extractArchive, resolveContentRoot, createId } from '../mod-manager/utils'
+import { ensureDir, pathExists, copyFileSafe, copyDirectoryContents, removePath, extractArchive, resolveContentRoot, createId } from '../core/fs-archive'
 import {
   XXMI_LAUNCHER_EXE,
   XXMI_MI_RUNTIME_NAMES,

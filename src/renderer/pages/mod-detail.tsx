@@ -20,11 +20,10 @@ import { zhCN } from "date-fns/locale"
 import { Button } from "@/components/ui/button"
 import { fetchModDetail, submitModReview } from "@/lib/api"
 import type { ModDetailResponse, ModReviewSummary, ModVersionSummary } from "@/lib/api"
-import { queueOneClickInstall, queueXxmiInstall, showOneClickInstallError } from "@/lib/mod-install"
-import { listManagedMods, uninstallManagedMod } from "@/lib/mod-manager"
-import { supabase } from "@/lib/supabase"
+import { queueOneClickInstall, queueXxmiInstall, showOneClickInstallError } from "@/download/mod-install"
+import { useDesktopAuth } from "@/lib/auth"
 import { cn } from "@/lib/utils"
-import { useDownloadStore } from "@/store/download"
+import { useDownloadStore } from "@/download/download-store"
 
 const MOD_PRESELECT_VERSION_KEY = "mikumod_mod_preselect_version"
 const XXMI_MOD_NUMBER = "9"
@@ -71,7 +70,7 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
 
   const [reviewContent, setReviewContent] = useState("")
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
-  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null)
+  const { user: currentUser } = useDesktopAuth()
 
   const [installed, setInstalled] = useState(false)
   const [uninstalling, setUninstalling] = useState(false)
@@ -79,12 +78,6 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
   const downloadTasks = useDownloadStore.useStore()
 
   const isXxmi = modNumber == XXMI_MOD_NUMBER
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setCurrentUser(session?.user || null)
-    })
-  }, [])
 
   useEffect(() => {
     let isActive = true
@@ -130,7 +123,7 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
     if (!gameId) return
     void (async () => {
       try {
-        const managed = await listManagedMods(gameId, mod.game?.name || "未知游戏")
+        const managed = await window.electronAPI.listManagedMods({ gameId, gameName: mod.game?.name || "未知游戏" })
         const local = managed.find((m) => m.platformModId === mod.id)
         setInstalled(local?.installed ?? false)
       } catch { /* ignore */ }
@@ -176,10 +169,10 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
     if (!gamePath) return
     setUninstalling(true)
     try {
-      const managed = await listManagedMods(gameId, gameName)
+      const managed = await window.electronAPI.listManagedMods({ gameId, gameName })
       const local = managed.find((m) => m.platformModId === mod.id)
       if (!local) return
-      const result = await uninstallManagedMod({ gameId, gameName, modId: local.id, gamePath })
+      const result = await window.electronAPI.uninstallManagedMod({ gameId, gameName, modId: local.id, gamePath })
       if (result.ok) {
         setInstalled(false)
       }

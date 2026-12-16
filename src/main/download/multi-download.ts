@@ -3,9 +3,9 @@ import http from 'http'
 import fs from 'fs'
 import fsPromises from 'fs/promises'
 import path from 'path'
-import crypto from 'crypto'
 import { URL } from 'url'
 import type { DownloadErrorCode, DownloadResumeData, MultiDownloadSegment } from '@shared/electron-api'
+import { hashFile as computeFileSha256 } from '../core/fs-archive'
 
 const MAX_CONNECTIONS = 8
 const MIN_SEGMENT_SIZE = 8 * 1024 * 1024
@@ -48,16 +48,6 @@ export function parseContentRangeHeader(
     return null
   }
   return { start, end, total }
-}
-
-function computeFileSha256(filePath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha256')
-    const stream = fs.createReadStream(filePath)
-    stream.on('error', reject)
-    stream.on('data', (chunk) => hash.update(chunk))
-    stream.on('end', () => resolve(hash.digest('hex')))
-  })
 }
 
 interface MultiDownloadCallbacks {

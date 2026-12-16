@@ -89,7 +89,7 @@ vi.mock('http', () => {
   return { default: mocked, ...mocked }
 })
 
-import { MultiDownload, parseContentRangeHeader } from '../../src/main/ipc/multi-download'
+import { MultiDownload, parseContentRangeHeader } from '../../src/main/download/multi-download'
 
 describe('MultiDownload 分段下载、回退与哈希校验', () => {
   let tempDir = ''

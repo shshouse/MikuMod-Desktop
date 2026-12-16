@@ -1,24 +1,10 @@
 import { Download, ExternalLink, FolderOpen, Loader2, LogOut, Play, RefreshCcw, Sparkles, Trash2 } from "lucide-react"
 import { useEffect, useState, useCallback } from "react"
 import { Button } from "@/components/ui/button"
-import type { ElectronAPI } from "@/types/electron"
-import { signOutDesktop } from "@/lib/supabase"
+import type { ElectronAPI, XxmiFrameworkInfo } from "@shared/electron-api"
+import { signOutDesktop } from "@/lib/auth"
 import { showToast } from "@/lib/toast"
-import { useDownloadStore } from "@/store/download"
-
-type XxmiFrameworkInfo = {
-  installed: boolean
-  version: string | null
-  launcherExe: string | null
-  frameworksDir: string
-  miStatuses: Array<{
-    runtimeName: string
-    gameName: string
-    installed: boolean
-    modsCount: number
-    modsDir: string | null
-  }>
-}
+import { useDownloadStore } from "@/download/download-store"
 
 const MI_LABELS: Record<string, { label: string; game: string }> = {
   GIMI: { label: 'GIMI', game: 'Genshin Impact' },

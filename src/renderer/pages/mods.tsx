@@ -1,12 +1,12 @@
 import { Clock, Loader2, SlidersHorizontal, Star, TrendingUp } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { ModCard } from "@/components/mod/mod-card"
+import { ModCard } from "@/components/mod-card"
 import { fetchMods } from "@/lib/api"
 import type { SearchModSummary } from "@/lib/api"
 import { getDesktopSettings } from "@/lib/desktop-config"
 import { cn } from "@/lib/utils"
-import { queueOneClickInstallByModNumber, showOneClickInstallError } from "@/lib/mod-install"
+import { queueOneClickInstallByModNumber, showOneClickInstallError } from "@/download/mod-install"
 
 const categories = ["全部", "热门", "最新", "推荐"] as const
 

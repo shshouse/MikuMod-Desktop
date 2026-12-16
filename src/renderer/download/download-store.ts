@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from "react"
-import type { DownloadResumeData, MultiDownloadSegment } from "@/types/electron"
+import type { DownloadResumeData, MultiDownloadSegment } from "@shared/electron-api"
 import { getDownloadToken } from "@/lib/api"
 import { getDesktopSettings, persistKey } from "@/lib/desktop-config"
-import { importDownloadedMod, installManagedMod, listManagedMods, uninstallManagedMod } from "@/lib/mod-manager"
 import { logger } from "@/lib/logger"
 
 export const XXMI_IMPORT_MARKER = "__xxmi_import__"
@@ -557,7 +556,7 @@ class DownloadStore {
         return false
       }
       this.updateTask(id, { installing: true, error: undefined })
-      const imported = await importDownloadedMod({
+      const imported = await window.electronAPI.importDownloadedMod({
         gameId: task.gameId || XXMI_GAME_ID,
         gameName: task.game,
         sourcePath: task.savePath,
@@ -566,8 +565,6 @@ class DownloadStore {
         platformModId: task.platformModId,
         platformVersionId: task.platformVersionId,
         modNumber: task.modNumber,
-        downloadId: task.id,
-        fileName: task.fileName,
         archiveFileName: task.archiveFileName,
         versionString: task.versionString,
       })
@@ -608,13 +605,13 @@ class DownloadStore {
 
       let shouldInstall = true
       if (!task.managedModId && task.platformModId) {
-        const managed = await listManagedMods(gameId, task.game)
+        const managed = await window.electronAPI.listManagedMods({ gameId, gameName: task.game })
         const prior = managed.find((m) => m.platformModId === task.platformModId)
         if (prior) {
           if (prior.platformVersionId === task.platformVersionId) {
             shouldInstall = !prior.installed
           } else if (prior.installed) {
-            const uninstallResult = await uninstallManagedMod({ gameId, gameName: task.game, modId: prior.id, gamePath })
+            const uninstallResult = await window.electronAPI.uninstallManagedMod({ gameId, gameName: task.game, modId: prior.id, gamePath })
             if (!uninstallResult.ok) {
               this.updateTask(id, { installing: false, error: uninstallResult.error || "旧版本卸载失败" })
               return false
@@ -625,7 +622,7 @@ class DownloadStore {
 
       const imported = task.managedModId
         ? { id: task.managedModId }
-        : await importDownloadedMod({
+        : await window.electronAPI.importDownloadedMod({
             gameId,
             gameName: task.game,
             sourcePath: task.savePath,
@@ -634,8 +631,6 @@ class DownloadStore {
             platformModId: task.platformModId,
             platformVersionId: task.platformVersionId,
             modNumber: task.modNumber,
-            downloadId: task.id,
-            fileName: task.fileName,
             archiveFileName: task.archiveFileName,
             versionString: task.versionString,
           })
@@ -646,7 +641,7 @@ class DownloadStore {
         return true
       }
 
-      const result = await installManagedMod({
+      const result = await window.electronAPI.installManagedMod({
         gameId,
         gameName: task.game,
         modId: imported.id,

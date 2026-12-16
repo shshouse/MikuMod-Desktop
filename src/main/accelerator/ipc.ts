@@ -1,6 +1,7 @@
 import path from 'path'
 import fs from 'fs'
 import { ipcMain } from 'electron'
+import { IpcChannels } from '@shared/ipc-channels'
 import { acceleratorState, resetRuntimeState } from './state'
 import { normalizeDomain, normalizeEnabledDomains } from './domains'
 import { resolveCandidatesViaDoh, tcpPing } from './dns'
@@ -39,7 +40,7 @@ import {
 import { loadCache, saveCache } from './utils'
 
 export function registerAcceleratorIPC() {
-  ipcMain.handle('accelerator-status', () => ({
+  ipcMain.handle(IpcChannels.accelerator.status, () => ({
     running: acceleratorState.running,
     resolved: acceleratorState.resolved,
     activeDomains: acceleratorState.activeDomains,
@@ -47,20 +48,20 @@ export function registerAcceleratorIPC() {
     pacUrl: acceleratorState.proxyMode === 'system' ? getSystemProxyPacUrl() : null,
   }))
 
-  ipcMain.handle('accelerator-set-domains', (_e, domains) => {
+  ipcMain.handle(IpcChannels.accelerator.setDomains, (_e, domains) => {
     acceleratorState.domains = domains
     saveCache(domains)
     return { success: true }
   })
 
-  ipcMain.handle('accelerator-get-domains', () => {
+  ipcMain.handle(IpcChannels.accelerator.getDomains, () => {
     if (acceleratorState.domains.length > 0) return acceleratorState.domains
     const cached = loadCache()
     if (cached) { acceleratorState.domains = cached; return cached }
     return []
   })
 
-  ipcMain.handle('accelerator-resolve', async (_e, domain) => {
+  ipcMain.handle(IpcChannels.accelerator.resolve, async (_e, domain) => {
     const safeDomain = normalizeDomain(domain)
     if (!safeDomain) return null
     const candidates = await resolveCandidatesViaDoh(safeDomain)
@@ -72,7 +73,7 @@ export function registerAcceleratorIPC() {
     return ip
   })
 
-  ipcMain.handle('accelerator-resolve-all', async (_e, domains) => {
+  ipcMain.handle(IpcChannels.accelerator.resolveAll, async (_e, domains) => {
     const safeDomains = normalizeEnabledDomains(domains)
     const results: Record<string, string> = {}
     const candidateResults: Record<string, string[]> = {}
@@ -106,7 +107,7 @@ export function registerAcceleratorIPC() {
     return results
   })
 
-  ipcMain.handle('accelerator-start', async (_e, enabledDomains) => {
+  ipcMain.handle(IpcChannels.accelerator.start, async (_e, enabledDomains) => {
     if (acceleratorState.running) return { success: false, error: '\u52a0\u901f\u5df2\u5728\u8fd0\u884c' }
 
     const safeDomains = normalizeEnabledDomains(enabledDomains)
@@ -222,7 +223,7 @@ export function registerAcceleratorIPC() {
     }
   })
 
-  ipcMain.handle('accelerator-stop', async () => {
+  ipcMain.handle(IpcChannels.accelerator.stop, async () => {
     acceleratorState.hostsSelfHealPaused = true
     const systemRestore = await restoreSystemProxySettings().catch((e: any) => ({ changed: false, warning: `\u7cfb\u7edf\u4ee3\u7406\u6062\u590d\u5931\u8d25\uff1a${e.message}` }))
     const result = await removeHosts()
@@ -237,7 +238,7 @@ export function registerAcceleratorIPC() {
     return { ...result, warning: (systemRestore as { warning?: string }).warning || undefined }
   })
 
-  ipcMain.handle('accelerator-repair', async () => {
+  ipcMain.handle(IpcChannels.accelerator.repair, async () => {
     acceleratorState.hostsSelfHealPaused = true
     const systemRestore = await restoreSystemProxySettings().catch((e: any) => ({ changed: false, warning: `\u7cfb\u7edf\u4ee3\u7406\u6062\u590d\u5931\u8d25\uff1a${e.message}` }))
     const result = await removeHosts()
@@ -253,11 +254,11 @@ export function registerAcceleratorIPC() {
     return { ...result, warning: (systemRestore as { warning?: string }).warning || undefined }
   })
 
-  ipcMain.handle('accelerator-check-hosts', async () => containsMikuModEntries(readHostsFile()) || await hasSystemProxyResidual())
+  ipcMain.handle(IpcChannels.accelerator.checkHosts, async () => containsMikuModEntries(readHostsFile()) || await hasSystemProxyResidual())
 
-  ipcMain.handle('accelerator-ping', async (_e, ip) => await tcpPing(ip))
+  ipcMain.handle(IpcChannels.accelerator.ping, async (_e, ip) => await tcpPing(ip))
 
-  ipcMain.handle('accelerator-ping-both', async (_e, domain, ip) => {
+  ipcMain.handle(IpcChannels.accelerator.pingBoth, async (_e, domain, ip) => {
     const before = await tcpPing(domain, 443, 2000)
     const after = await tcpPing(ip, 443, 2000)
     return { before, after }

@@ -1,6 +1,6 @@
 import { CheckCircle2, Download, FolderOpen, HardDriveDownload, Loader2, Pause, Play, Trash2, XCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { useDownloadStore } from "@/store/download"
+import { useDownloadStore } from "@/download/download-store"
 
 const statusConfig = {
   downloading: { icon: Loader2, label: "下载中", iconClass: "animate-spin text-blue-500" },

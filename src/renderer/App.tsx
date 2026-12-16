@@ -17,8 +17,8 @@ import { PostDetailPage } from "@/pages/post-detail"
 import { UserProfilePage } from "@/pages/user-profile"
 import { NotificationsPage } from "@/pages/notifications"
 import { showToast } from "@/lib/toast"
-import { ToastViewport } from "@/components/toast-viewport"
-import { ConfirmDialog } from "@/components/confirm-dialog"
+import { ToastViewport } from "@/components/ui/toast-viewport"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 
 const MOD_PRESELECT_VERSION_KEY = "mikumod_mod_preselect_version"
 

@@ -19,17 +19,13 @@ import {
   submitPostReply,
 } from "@/lib/api"
 import type { PostDetailSummary, PostLikeStatus, PostReplySummary } from "@/lib/api"
-import { supabase } from "@/lib/supabase"
+import { useDesktopAuth } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
 interface PostDetailPageProps {
   postId: string
   onNavigate: (tab: string) => void
   onBack: () => void
-}
-
-interface SessionUser {
-  id: string
 }
 
 const categoryColors: Record<string, string> = {
@@ -57,13 +53,7 @@ export function PostDetailPage({ postId, onNavigate, onBack }: PostDetailPagePro
   const [replyTo, setReplyTo] = useState<{ id: string | number; username: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [replyNotice, setReplyNotice] = useState("")
-  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null)
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setCurrentUser(session?.user || null)
-    })
-  }, [])
+  const { user: currentUser } = useDesktopAuth()
 
   useEffect(() => {
     let isActive = true

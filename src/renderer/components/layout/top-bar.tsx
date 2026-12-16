@@ -11,7 +11,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react"
 import { fetchMyProfile, fetchUnreadNotifications } from "@/lib/api"
 import { getDesktopSettings } from "@/lib/desktop-config"
-import { signOutDesktop, supabase } from "@/lib/supabase"
+import { applyDesktopAuthSession, signOutDesktop, useDesktopAuth } from "@/lib/auth"
 import { showToast } from "@/lib/toast"
 
 interface TopBarProps {
@@ -49,64 +49,35 @@ export function TopBar({
     }
   }, [])
 
+  const { user: authUser } = useDesktopAuth()
+
   useEffect(() => {
     let unmounted = false
 
-    async function getUser() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession()
-
-      if (!session?.user || unmounted) {
-        return
+    if (!authUser) {
+      setUserProfile(null)
+      setUnreadCount(0)
+      setShowUserMenu(false)
+      return () => {
+        unmounted = true
       }
+    }
 
+    const userId = authUser.id
+    void (async () => {
       try {
-        const profile = await fetchMyProfile(session.user.id)
+        const profile = await fetchMyProfile(userId)
         if (!unmounted) setUserProfile(profile)
       } catch (error) {
         console.error(error)
       }
-
       await loadNotifications(unmounted)
-    }
-
-    void getUser()
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (unmounted) return
-      if (event === "SIGNED_IN" && session?.user) {
-        try {
-          const profile = await fetchMyProfile(session.user.id)
-          if (!unmounted) setUserProfile(profile)
-          await loadNotifications(unmounted)
-        } catch (error) {
-          console.error(error)
-        }
-      } else if (event === "SIGNED_OUT") {
-        if (!unmounted) {
-          setUserProfile(null)
-          setUnreadCount(0)
-        }
-      }
-    })
-
-    const onSignedOut = () => {
-      setUserProfile(null)
-      setUnreadCount(0)
-      setShowUserMenu(false)
-    }
-
-    window.addEventListener("mikumod-auth-signed-out", onSignedOut)
+    })()
 
     return () => {
       unmounted = true
-      window.removeEventListener("mikumod-auth-signed-out", onSignedOut)
-      subscription.unsubscribe()
     }
-  }, [loadNotifications])
+  }, [authUser, loadNotifications])
 
   // Deep Link: handle auth callback from web login
   useEffect(() => {
@@ -127,7 +98,7 @@ export function TopBar({
         const accessToken = urlObj.searchParams.get("access_token")
         const refreshToken = urlObj.searchParams.get("refresh_token")
         if (accessToken && refreshToken) {
-          const { error } = await supabase.auth.setSession({
+          const { error } = await applyDesktopAuthSession({
             access_token: accessToken,
             refresh_token: refreshToken,
           })

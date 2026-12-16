@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import type { AcceleratorProxyMode } from "@shared/electron-api"
 import { DEFAULT_DOMAINS } from "@/lib/accelerate-domains"
 import {
   Zap, ZapOff, RefreshCw, CheckCircle2, XCircle,
@@ -21,8 +22,6 @@ interface AccelerateDomain {
 interface ResolvedMap {
   [domain: string]: string
 }
-
-type AcceleratorProxyMode = "system" | "hosts" | null
 
 const CHECKED_STORAGE_KEY = "mmd_accelerator_checked"
 const CHECKED_STORAGE_VERSION_KEY = "mmd_accelerator_checked_version"

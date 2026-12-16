@@ -16,7 +16,7 @@ import { zhCN } from "date-fns/locale"
 import { Button } from "@/components/ui/button"
 import { fetchNotifications, markNotificationsRead } from "@/lib/api"
 import type { NotificationSummary } from "@/lib/api"
-import { supabase } from "@/lib/supabase"
+import { useDesktopAuth } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
 interface NotificationsPageProps {
@@ -59,15 +59,8 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
   const [hasMore, setHasMore] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [isLoggedIn, setIsLoggedIn] = useState(false)
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setIsLoggedIn(!!session?.user)
-      if (session?.user) loadNotifications()
-      else setIsLoading(false)
-    })
-  }, [])
+  const { user, ready: authReady } = useDesktopAuth()
+  const isLoggedIn = !!user
 
   const loadNotifications = async (offset = 0) => {
     if (offset === 0) setIsLoading(true)
@@ -88,6 +81,18 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
       setLoadingMore(false)
     }
   }
+
+  useEffect(() => {
+    if (!authReady) return
+    if (user) {
+      void loadNotifications(0)
+    } else {
+      setNotifications([])
+      setUnreadCount(0)
+      setHasMore(false)
+      setIsLoading(false)
+    }
+  }, [authReady, user?.id])
 
   const handleReadAll = async () => {
     try {
