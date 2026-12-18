@@ -9,10 +9,11 @@ export {
   uninstallXxmiFramework,
   createGameShortcut,
 } from './xxmi-launcher'
-export type {
-  XxmiRuntimeName,
-  XxmiFrameworkInfo,
-  XxmiImportResult,
-  XxmiLaunchResult,
-  XxmiShortcutResult,
+export {
+  resolveMiNameByGameName,
+  type XxmiRuntimeName,
+  type XxmiFrameworkInfo,
+  type XxmiImportResult,
+  type XxmiLaunchResult,
+  type XxmiShortcutResult,
 } from './launcher-types'

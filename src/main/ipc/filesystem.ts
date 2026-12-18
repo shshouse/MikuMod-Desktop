@@ -2,7 +2,7 @@ import path from 'path'
 import fsPromises from 'fs/promises'
 import { ipcMain, dialog, shell } from 'electron'
 import { getMainWindow } from '../core/window'
-import { isPathAllowed, authorizeBaseDir, isBlockedSystemDir } from '../core/security'
+import { isPathAllowed, authorizeBaseDir, authorizeFile, isBlockedSystemDir } from '../core/security'
 import { getDesktopPaths } from '../core/paths'
 import { IpcChannels } from '@shared/ipc-channels'
 
@@ -44,7 +44,7 @@ export function registerFilesystemIPC() {
       })
       if (result.canceled) return null
       const selectedPath = result.filePaths[0]
-      authorizeBaseDir(path.dirname(selectedPath))
+      if (!authorizeFile(selectedPath)) return null
       return selectedPath
     } catch (error) {
       console.error('select-mod-file error:', error)

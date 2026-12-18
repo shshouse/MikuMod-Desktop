@@ -23,7 +23,7 @@ import type { ModDetailResponse, ModReviewSummary, ModVersionSummary } from "@/l
 import { queueOneClickInstall, queueXxmiInstall, showOneClickInstallError } from "@/download/mod-install"
 import { useDesktopAuth } from "@/lib/auth"
 import { cn } from "@/lib/utils"
-import { useDownloadStore } from "@/download/download-store"
+import { useDownloadStore, XXMI_GAME_ID } from "@/download/download-store"
 
 const MOD_PRESELECT_VERSION_KEY = "mikumod_mod_preselect_version"
 const XXMI_MOD_NUMBER = "9"
@@ -37,10 +37,6 @@ interface ModDetailPageProps {
   onNavigate: (tab: string) => void
   onBack: () => void
   onNavigateToSettings?: () => void
-}
-
-interface SessionUser {
-  id: string
 }
 
 function formatNumber(num?: number | null): string {
@@ -116,19 +112,23 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
   const versions: ModVersionSummary[] = data?.versions || []
   const reviews: ModReviewSummary[] = data?.reviews || []
   const dependencies = mod?.dependencies || []
+  const taskInstalled = mod ? downloadTasks.some((t) => t.platformModId === mod.id && t.installed) : false
 
   useEffect(() => {
     if (!mod) return
-    const gameId = mod.game?.id || mod.game_id
-    if (!gameId) return
+    const targetGameId = isXxmi ? XXMI_GAME_ID : (mod.game?.id || mod.game_id)
+    const targetGameName = isXxmi ? "XXMI" : (mod.game?.name || "未知游戏")
+    if (!targetGameId) return
+    let active = true
     void (async () => {
       try {
-        const managed = await window.electronAPI.listManagedMods({ gameId, gameName: mod.game?.name || "未知游戏" })
+        const managed = await window.electronAPI.listManagedMods({ gameId: targetGameId, gameName: targetGameName })
         const local = managed.find((m) => m.platformModId === mod.id)
-        setInstalled(local?.installed ?? false)
+        if (active) setInstalled(local?.installed ?? false)
       } catch { /* ignore */ }
     })()
-  }, [mod])
+    return () => { active = false }
+  }, [mod, isXxmi, taskInstalled])
 
   const screenshots = useMemo(() => {
     if (!mod) return []

@@ -50,11 +50,12 @@ export function TopBar({
   }, [])
 
   const { user: authUser } = useDesktopAuth()
+  const authUserId = authUser?.id ?? null
 
   useEffect(() => {
     let unmounted = false
 
-    if (!authUser) {
+    if (!authUserId) {
       setUserProfile(null)
       setUnreadCount(0)
       setShowUserMenu(false)
@@ -63,10 +64,10 @@ export function TopBar({
       }
     }
 
-    const userId = authUser.id
+    setUserProfile(null)
     void (async () => {
       try {
-        const profile = await fetchMyProfile(userId)
+        const profile = await fetchMyProfile(authUserId)
         if (!unmounted) setUserProfile(profile)
       } catch (error) {
         console.error(error)
@@ -77,7 +78,7 @@ export function TopBar({
     return () => {
       unmounted = true
     }
-  }, [authUser, loadNotifications])
+  }, [authUserId, loadNotifications])
 
   // Deep Link: handle auth callback from web login
   useEffect(() => {

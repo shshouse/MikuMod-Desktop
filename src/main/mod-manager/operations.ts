@@ -368,6 +368,9 @@ export async function importExternalMod(app: Electron.App, input: ImportInput, m
             if (!xxmiResult.success) {
               throw new Error(`XXMI 框架部署失败: ${xxmiResult.error || '未知错误'}`)
             }
+            modRecord.installed = true
+            modRecord.installedAt = new Date().toISOString()
+            modRecord.enabled = true
             await removePath(sourceDir).catch(() => {})
           }
         }

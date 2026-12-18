@@ -16,6 +16,7 @@ let snapshot: DesktopAuthSnapshot = {
 
 const listeners = new Set<() => void>()
 let initialized = false
+let authVersion = 0
 
 function emit(next: DesktopAuthSnapshot) {
   snapshot = next
@@ -28,7 +29,9 @@ function ensureInitialized() {
   if (initialized) return
   initialized = true
 
-  void supabase.auth.getSession().then(({ data: { session } }) => {
+  const initVersion = authVersion
+  supabase.auth.onAuthStateChange((_event, session) => {
+    authVersion += 1
     emit({
       session,
       user: session?.user ?? null,
@@ -36,13 +39,24 @@ function ensureInitialized() {
     })
   })
 
-  supabase.auth.onAuthStateChange((_event, session) => {
-    emit({
-      session,
-      user: session?.user ?? null,
-      ready: true,
+  void supabase.auth
+    .getSession()
+    .then(({ data: { session } }) => {
+      if (authVersion !== initVersion || snapshot.ready) return
+      emit({
+        session,
+        user: session?.user ?? null,
+        ready: true,
+      })
     })
-  })
+    .catch(() => {
+      if (authVersion !== initVersion || snapshot.ready) return
+      emit({
+        session: null,
+        user: null,
+        ready: true,
+      })
+    })
 }
 
 export function useDesktopAuth(): DesktopAuthSnapshot {
@@ -61,14 +75,17 @@ export async function applyDesktopAuthSession(tokens: {
   refresh_token: string
 }) {
   ensureInitialized()
+  authVersion += 1
   return supabase.auth.setSession(tokens)
 }
 
 export async function signOutDesktop() {
   ensureInitialized()
+  authVersion += 1
   try {
     await signOutSupabaseLocal()
   } finally {
+    authVersion += 1
     emit({
       user: null,
       session: null,

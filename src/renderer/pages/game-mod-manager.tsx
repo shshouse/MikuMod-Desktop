@@ -269,7 +269,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
   }
 
   const handleInstallManaged = async (modId: string) => {
-    if (!localPath) {
+    if (!localPath && !isXxmiGame) {
       await onSetPath(gameId)
       setNotice({ tone: "default", text: "请先设置游戏目录后再安装模组" })
       return
@@ -281,7 +281,7 @@ export function GameModManagerPage({ gameId, gameName, coverImage, localPath, on
         gameId,
         gameName,
         modId,
-        gamePath: localPath,
+        gamePath: localPath || "",
       })
 
       if (!result.ok) {

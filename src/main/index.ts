@@ -11,7 +11,7 @@ import { registerSteamIPC } from './ipc/steam'
 import { registerGameDetectIPC } from './ipc/game-detect'
 import { initAutoUpdater, registerUpdaterIPC } from './ipc/updater'
 import { listManagedMods, importExternalMod, importDownloadedArchive, installManagedMod, uninstallManagedMod, toggleManagedModEnabled, deleteManagedMod, getGameDirs, resetCorruptedState } from './mod-manager'
-import { importXxmiPackage, getXxmiFrameworkInfo, writeGameFolderToConfig, getGameFolderFromConfig, launchGameWithXxmi, getXxmiMiModsDir, getAllXxmiMiModsDirs, uninstallXxmiFramework, createGameShortcut } from './launcher'
+import { importXxmiPackage, getXxmiFrameworkInfo, writeGameFolderToConfig, getGameFolderFromConfig, launchGameWithXxmi, getXxmiMiModsDir, getAllXxmiMiModsDirs, uninstallXxmiFramework, createGameShortcut, resolveMiNameByGameName } from './launcher'
 import { IpcChannels } from '@shared/ipc-channels'
 
 // --- 初始化 ---
@@ -107,7 +107,8 @@ function registerModManagerIPC() {
 
   ipcMain.handle(IpcChannels.modManager.install, async (_e, input) => {
     try {
-      if (!isPathAllowed(input?.gamePath)) throw new Error('游戏目录不在允许列表中')
+      const isXxmiGame = typeof input?.gameName === 'string' && resolveMiNameByGameName(input.gameName) !== null
+      if ((!isXxmiGame || input?.gamePath) && !isPathAllowed(input?.gamePath)) throw new Error('游戏目录不在允许列表中')
       return await installManagedMod(app, input, desktopPaths.modsDir, desktopPaths.backupsDir)
     } catch (error: any) {
       console.error('managed-mods-install error:', error)
@@ -117,7 +118,8 @@ function registerModManagerIPC() {
 
   ipcMain.handle(IpcChannels.modManager.uninstall, async (_e, input) => {
     try {
-      if (!isPathAllowed(input?.gamePath)) throw new Error('游戏目录不在允许列表中')
+      const isXxmiGame = typeof input?.gameName === 'string' && resolveMiNameByGameName(input.gameName) !== null
+      if ((!isXxmiGame || input?.gamePath) && !isPathAllowed(input?.gamePath)) throw new Error('游戏目录不在允许列表中')
       return await uninstallManagedMod(app, input, desktopPaths.modsDir, desktopPaths.backupsDir)
     } catch (error: any) {
       console.error('managed-mods-uninstall error:', error)

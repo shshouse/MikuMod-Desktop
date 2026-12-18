@@ -35,6 +35,7 @@ export function isAllowedHttpDomain(url: string) {
   )
 }
 const authorizedBaseDirs = new Set<string>()
+const authorizedFiles = new Set<string>()
 
 const BLOCKED_SYSTEM_DIR_PREFIXES = [
   'C:\\Windows',
@@ -117,6 +118,27 @@ export function authorizeBaseDir(dirPath: string) {
   return normalized
 }
 
+function normalizeExactFileKey(filePath: string) {
+  const resolved = path.normalize(path.resolve(filePath))
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+export function authorizeFile(filePath: string) {
+  if (typeof filePath !== 'string' || !filePath.trim()) return null
+  const normalized = path.normalize(path.resolve(filePath))
+  if (normalized === path.parse(normalized).root) return null
+  const paths = getDesktopPaths()
+  if (isInside(paths.certsDir, normalized)) return null
+  const lower = normalized.toLowerCase()
+  const blocked = BLOCKED_SYSTEM_DIR_PREFIXES.some((prefix) => {
+    const p = prefix.toLowerCase()
+    return lower === p || lower.startsWith(p + path.sep)
+  })
+  if (blocked) return null
+  authorizedFiles.add(normalizeExactFileKey(normalized))
+  return normalized
+}
+
 function getSafeBaseDirs() {
   const paths = getDesktopPaths()
   return [
@@ -149,6 +171,7 @@ export function isPathAllowed(targetPath: string | undefined) {
   // 运行时现算：initializeDesktopPaths 会重设 dataDir，模块顶层求值会指向错误的默认目录
   const protectedDirs = [paths.certsDir]
   if (protectedDirs.some(dir => isInside(dir, targetPath))) return false
+  if (authorizedFiles.has(normalizeExactFileKey(targetPath))) return true
   const baseDirs = getSafeBaseDirs()
   return baseDirs.some(base => isInside(base, targetPath))
 }

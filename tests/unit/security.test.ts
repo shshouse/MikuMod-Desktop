@@ -25,6 +25,7 @@ vi.mock('../../src/main/core/paths', () => ({
 
 import {
   authorizeBaseDir,
+  authorizeFile,
   isAllowedExternalUrl,
   isAllowedHttpDomain,
   isBlockedSystemDir,
@@ -85,5 +86,15 @@ describe('security paths', () => {
       expect(isBlockedSystemDir('C:\\Windows\\System32')).toBe(true)
       expect(authorizeBaseDir('C:\\Windows')).toBeNull()
     }
+  })
+
+  it('单文件授权允许盘符根目录下的选定压缩包，且不泄露同目录其他文件权限', () => {
+    const rootDir = path.parse(state.base).root
+    const picked = path.join(rootDir, 'test-mod-archive.zip')
+    const sibling = path.join(rootDir, 'other-secret.zip')
+    expect(authorizeFile(picked)).toBe(path.normalize(picked))
+    expect(isPathAllowed(picked)).toBe(true)
+    expect(isPathAllowed(sibling)).toBe(false)
+    expect(authorizeFile(path.join(state.base, 'data', 'certs', 'ca.key'))).toBeNull()
   })
 })

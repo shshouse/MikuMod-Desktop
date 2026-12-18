@@ -310,6 +310,16 @@ export async function getXxmiFrameworkInfo(app: Electron.App): Promise<XxmiFrame
   }
 }
 
+function resolveGameRootAndFile(fileOrDirPath: string): { rootDir: string; isFile: boolean } {
+  try {
+    const stat = fs.statSync(fileOrDirPath)
+    if (stat.isDirectory()) return { rootDir: fileOrDirPath, isFile: false }
+    if (stat.isFile()) return { rootDir: path.dirname(fileOrDirPath), isFile: true }
+  } catch {}
+  const isExe = /\.(exe|lnk|bat|cmd)$/i.test(fileOrDirPath)
+  return { rootDir: isExe ? path.dirname(fileOrDirPath) : fileOrDirPath, isFile: isExe }
+}
+
 export async function launchGameWithXxmi(
   app: Electron.App,
   gameName: string,
@@ -333,8 +343,8 @@ export async function launchGameWithXxmi(
   // 如果有游戏路径, 写入 XXMI Config.json 让 XXMI 自动识别
   // gameExePath 可能是 exe 路径 (如 D:\Games\GenshinImpact.exe) 或游戏目录 (如 D:\Games\Genshin Impact)
   if (gameExePath) {
-    const gameRootDir = path.extname(gameExePath) ? path.dirname(gameExePath) : gameExePath
-    await writeGameFolderToConfig(app, gameName, gameRootDir)
+    const { rootDir } = resolveGameRootAndFile(gameExePath)
+    await writeGameFolderToConfig(app, gameName, rootDir)
   }
 
   // XXMI Launcher 是 Python 编译应用, stdio: 'pipe' 会导致管道缓冲区死锁崩溃
@@ -414,8 +424,8 @@ export async function createGameShortcut(
     return { success: false, shortcutPath: null, error: `${miName} 未安装` }
   }
 
-  // 写入游戏路径到 XXMI Config
-  const gameRootDir = path.dirname(gameExePath)
+  // 写入游戏路径到 XXMI Config（兼容传入游戏目录或可执行文件路径）
+  const { rootDir: gameRootDir, isFile: isExeFile } = resolveGameRootAndFile(gameExePath)
   await writeGameFolderToConfig(app, gameName, gameRootDir)
 
   const desktopPath = app.getPath('desktop')
@@ -430,7 +440,7 @@ export async function createGameShortcut(
       target: launcherPath,
       args: args,
       cwd: miDir,
-      icon: gameExePath,
+      icon: isExeFile ? gameExePath : launcherPath,
       iconIndex: 0,
       description: `Launch ${gameName} with XXMI ${miName}`,
     })
