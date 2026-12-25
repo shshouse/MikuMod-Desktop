@@ -7,8 +7,8 @@ import {
   indexManifest,
   readManifest,
   writeManifest,
-} from '../../src/main/mod-manager/manifest'
-import type { ModRecord } from '../../src/main/mod-manager/types'
+} from '../../../src/main/mod-manager/manifest'
+import type { ModRecord } from '../../../src/main/mod-manager/types'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'og-desktop-manifest-'))
 

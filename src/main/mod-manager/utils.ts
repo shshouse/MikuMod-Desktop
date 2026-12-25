@@ -35,7 +35,29 @@ export function sanitizeSegment(value: string | undefined) {
     .trim()
     .replace(/[. ]+$/g, '')
     .slice(0, 80)
-  return (!normalized || normalized === '_system') ? 'Unknown' : normalized
+  if (!normalized || normalized === '.' || normalized === '..' || normalized === '_system') {
+    return 'Unknown'
+  }
+  return normalized
+}
+
+export function assertSubpathInside(
+  baseDir: string,
+  targetPath: string,
+  label = '目标目录',
+  options?: { allowEqual?: boolean },
+) {
+  const norm = (p: string) => {
+    const resolved = path.normalize(path.resolve(p))
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+  }
+  const base = norm(baseDir)
+  const target = norm(targetPath)
+  const prefix = base.endsWith(path.sep) ? base : base + path.sep
+  if (options?.allowEqual && target === base) return
+  if (!target.startsWith(prefix)) {
+    throw new Error(`非法的${label}: ${targetPath}`)
+  }
 }
 
 export function createStableHash(value: string) {
@@ -68,8 +90,12 @@ export async function listFilesRecursive(
     if (JUNK_NAMES.has(entry.name) || entry.name === '__MACOSX') continue
     if (shouldSkipEntry?.(entry.name, entry.isDirectory())) continue
     const entryPath = path.join(currentDir, entry.name)
-    if (entry.isDirectory()) { await listFilesRecursive(rootDir, entryPath, files, shouldSkipEntry); continue }
-    if (entry.isFile()) files.push(entryPath)
+    const stat = await fsPromises.lstat(entryPath)
+    if (entry.isSymbolicLink() || stat.isSymbolicLink()) {
+      throw new Error(`模组目录包含不受支持的符号链接: ${entry.name}`)
+    }
+    if (stat.isDirectory()) { await listFilesRecursive(rootDir, entryPath, files, shouldSkipEntry); continue }
+    if (stat.isFile()) files.push(entryPath)
   }
   return files
 }

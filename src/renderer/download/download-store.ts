@@ -1,221 +1,18 @@
 import { useSyncExternalStore } from "react"
-import type { DownloadResumeData, MultiDownloadSegment } from "@shared/electron-api"
+import type { DownloadResumeData } from "@shared/electron-api"
 import { getDownloadToken } from "@/lib/api"
-import { getDesktopSettings, persistKey } from "@/lib/desktop-config"
 import { logger } from "@/lib/logger"
+import {
+  computeDownloadSpeed,
+  isSignedDownloadUrlExpired,
+  persistTasks,
+  recoverTasks,
+  resolveDownloadSaveDir,
+} from "./download-persistence"
+import { importDownloadedTaskToAppMods, installDownloadedTaskToGame } from "./download-post-install"
+import { XXMI_GAME_ID, XXMI_IMPORT_MARKER, type DownloadTask } from "./download-types"
 
-export const XXMI_IMPORT_MARKER = "__xxmi_import__"
-export const XXMI_GAME_ID = "__xxmi__"
-
-export interface DownloadTask {
-  id: string
-  name: string
-  gameId?: string
-  game: string
-  url: string
-  fileName?: string
-  archiveFileName?: string
-  size: string
-  status: "downloading" | "paused" | "done" | "error"
-  progress: number
-  speed?: string
-  savePath?: string
-  error?: string
-  imported?: boolean
-  managedModId?: string
-  installed?: boolean
-  installedPath?: string
-  platformModId?: string
-  platformVersionId?: string
-  modNumber?: string
-  modStorageId?: string
-  autoInstallGamePath?: string
-  autoInstallAfterTaskIds?: string[]
-  conflicts?: string[]
-  installing?: boolean
-  resumeData?: DownloadResumeData
-  manuallyPaused?: boolean
-  // 用于版本分层目录
-  versionString?: string
-  fileHash?: string
-  expiresAt?: number
-}
-
-const TASKS_STORAGE_KEY = "mikumod_desktop_download_tasks"
-const MOD_STORAGE_ID_PATTERN = /^[A-Za-z0-9]{12}$/
-const ARCHIVE_EXTENSION_PATTERN = /\.(zip|rar|7z)$/i
-
-function sanitizeSegment(value: unknown, fallback = "Unknown") {
-  const normalized = String(value || "")
-    .replace(/[\\/:*?"<>|]/g, "_")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[. ]+$/g, "")
-    .slice(0, 80)
-
-  return normalized || fallback
-}
-
-function normalizeModStorageId(value: unknown) {
-  const raw = String(value || "").trim()
-  const stem = raw.replace(ARCHIVE_EXTENSION_PATTERN, "")
-  return MOD_STORAGE_ID_PATTERN.test(stem) ? stem : undefined
-}
-
-function extractModFolderFromPath(pathname: string) {
-  let normalizedPath = pathname
-  try {
-    normalizedPath = decodeURIComponent(pathname)
-  } catch {
-    normalizedPath = pathname
-  }
-
-  const segments = normalizedPath.replace(/^\/+/, "").split("/").filter(Boolean)
-  const modsIndex = segments.findIndex((segment) => segment === "mods")
-  if (modsIndex === -1) return undefined
-  return normalizeModStorageId(segments[modsIndex + 1])
-}
-
-function extractModFolderFromUrl(value: unknown) {
-  if (typeof value !== "string" || !value) return undefined
-  try { return extractModFolderFromPath(new URL(value).pathname) } catch { return extractModFolderFromPath(value) }
-}
-
-function resolveDownloadModFolder(task: Partial<DownloadTask> & { url: string }) {
-  if (task.modNumber) return sanitizeSegment(task.modNumber)
-  return extractModFolderFromUrl(task.url)
-    || normalizeModStorageId(task.modStorageId)
-    || sanitizeSegment(task.name || task.platformModId)
-}
-
-function normalizeResumeData(value: unknown): DownloadResumeData | undefined {
-  if (!value || typeof value !== "object") {
-    return undefined
-  }
-
-  const candidate = value as Partial<DownloadResumeData>
-  if (
-    candidate.version !== 2 ||
-    typeof candidate.path !== "string" ||
-    typeof candidate.partPath !== "string" ||
-    typeof candidate.url !== "string" ||
-    typeof candidate.totalLength !== "number" ||
-    !Array.isArray(candidate.segments)
-  ) {
-    return undefined
-  }
-
-  const segments = candidate.segments.filter(
-    (s): s is MultiDownloadSegment =>
-      !!s &&
-      typeof s.start === "number" &&
-      typeof s.end === "number" &&
-      typeof s.received === "number"
-  )
-  if (segments.length === 0) {
-    return undefined
-  }
-
-  return {
-    version: 2,
-    path: candidate.path,
-    partPath: candidate.partPath,
-    url: candidate.url,
-    totalLength: candidate.totalLength,
-    expectedSha256: typeof candidate.expectedSha256 === "string" ? candidate.expectedSha256 : null,
-    segments,
-  }
-}
-
-function isSignedDownloadUrlExpired(url: string, expiresAt?: number, nowMs = Date.now()): boolean {
-  const safetyBufferMs = 60_000
-  if (typeof expiresAt === "number" && Number.isFinite(expiresAt) && expiresAt > 0) {
-    return expiresAt * 1000 <= nowMs + safetyBufferMs
-  }
-  try {
-    const parsed = new URL(url)
-    const t = Number(parsed.searchParams.get("t"))
-    if (Number.isFinite(t) && t > 0) {
-      return t * 1000 <= nowMs + safetyBufferMs
-    }
-  } catch {}
-  return false
-}
-
-function normalizePersistedTask(task: Partial<DownloadTask>): DownloadTask {
-  const resumeData = normalizeResumeData(task.resumeData)
-  const manuallyPaused = task.manuallyPaused === true
-  const interrupted = task.status === "downloading" || task.status === "paused" || task.installing === true
-  const recoverable = interrupted && !!resumeData
-  return {
-    id: task.id || "",
-    name: task.name || "Unknown",
-    gameId: task.gameId,
-    game: task.game || "Unknown",
-    url: task.url || "",
-    fileName: task.fileName,
-    archiveFileName: task.archiveFileName,
-    size: task.size || "Unknown",
-    status: recoverable ? "paused" : (interrupted ? "error" : (task.status === "done" || task.status === "error" ? task.status : "error")),
-    progress: typeof task.progress === "number" ? task.progress : 0,
-    speed: interrupted ? undefined : task.speed,
-    savePath: typeof task.savePath === "string" ? task.savePath : resumeData?.path,
-    error: recoverable ? undefined : (interrupted ? (task.error || "应用已重启，任务未自动恢复，请重新开始下载") : task.error),
-    imported: task.imported,
-    managedModId: task.managedModId,
-    installed: task.installed,
-    installedPath: task.installedPath,
-    platformModId: task.platformModId,
-    platformVersionId: task.platformVersionId,
-    modNumber: task.modNumber,
-    modStorageId: task.modStorageId,
-    autoInstallGamePath: task.autoInstallGamePath,
-    autoInstallAfterTaskIds: Array.isArray(task.autoInstallAfterTaskIds) ? task.autoInstallAfterTaskIds.filter((v): v is string => typeof v === "string" && v.length > 0) : undefined,
-    conflicts: Array.isArray(task.conflicts) ? task.conflicts.filter((item): item is string => typeof item === "string") : undefined,
-    installing: false,
-    resumeData,
-    manuallyPaused: recoverable && manuallyPaused ? true : undefined,
-    versionString: typeof task.versionString === "string" ? task.versionString : undefined,
-    fileHash: typeof task.fileHash === "string" ? task.fileHash : (resumeData?.expectedSha256 ?? undefined),
-    expiresAt: typeof task.expiresAt === "number" ? task.expiresAt : undefined,
-  }
-}
-
-function persistTasks(tasks: DownloadTask[]) {
-  if (typeof window === "undefined") {
-    return
-  }
-
-  if (tasks.length === 0) {
-    window.localStorage.removeItem(TASKS_STORAGE_KEY)
-    persistKey(TASKS_STORAGE_KEY, "[]")
-    return
-  }
-
-  const json = JSON.stringify(tasks)
-  window.localStorage.setItem(TASKS_STORAGE_KEY, json)
-  persistKey(TASKS_STORAGE_KEY, json)
-}
-
-function recoverTasks(): DownloadTask[] {
-  if (typeof window === "undefined") {
-    return []
-  }
-
-  const storedTasks = window.localStorage.getItem(TASKS_STORAGE_KEY)
-  if (!storedTasks) return []
-  try {
-    const parsed = JSON.parse(storedTasks)
-    if (!Array.isArray(parsed)) {
-      return []
-    }
-    return parsed
-      .map((item) => normalizePersistedTask(item as Partial<DownloadTask>))
-      .filter((item) => Boolean(item.id && item.url))
-  } catch {
-    return []
-  }
-}
+export { XXMI_GAME_ID, XXMI_IMPORT_MARKER, type DownloadTask }
 
 class DownloadStore {
   private tasks: DownloadTask[] = recoverTasks()
@@ -325,11 +122,12 @@ class DownloadStore {
           progress: typeof data.percent === "number" ? data.percent : (previous?.progress || 0),
           savePath: data.savePath ?? previous?.savePath,
           error: data.status === "error" ? data.error : undefined,
-          speed: data.status === "downloading" ? this.computeSpeed(data.id, data.receivedBytes) : undefined,
+          speed:
+            data.status === "downloading"
+              ? computeDownloadSpeed(this.lastProgressMap, data.id, data.receivedBytes)
+              : undefined,
           resumeData: data.status === "done" ? undefined : (data.resumeData ?? previous?.resumeData),
-          manuallyPaused: data.status === "paused"
-            ? previous?.manuallyPaused === true
-            : undefined,
+          manuallyPaused: data.status === "paused" ? previous?.manuallyPaused === true : undefined,
         })
 
         if (data.status === "done") {
@@ -354,32 +152,11 @@ class DownloadStore {
     this.listeners.forEach((listener) => listener())
   }
 
-  private computeSpeed(id: string, receivedBytes?: number) {
-    if (!receivedBytes) {
-      return undefined
-    }
-
-    const now = Date.now()
-    const previous = this.lastProgressMap.get(id)
-    this.lastProgressMap.set(id, { bytes: receivedBytes, time: now })
-
-    if (!previous || now <= previous.time) {
-      return undefined
-    }
-
-    const diffBytes = receivedBytes - previous.bytes
-    const diffSeconds = (now - previous.time) / 1000
-    if (diffBytes <= 0 || diffSeconds <= 0) {
-      return undefined
-    }
-
-    const speedKb = diffBytes / diffSeconds / 1024
-    return speedKb >= 1024 ? `${(speedKb / 1024).toFixed(2)} MB/s` : `${speedKb.toFixed(0)} KB/s`
-  }
-
   private isAutoInstallReady(task: DownloadTask) {
     if (!task.autoInstallGamePath || task.status !== "done" || task.installed || task.installing) return false
-    return (task.autoInstallAfterTaskIds || []).every((id) => this.tasks.find((t) => t.id === id)?.installed === true)
+    return (task.autoInstallAfterTaskIds || []).every(
+      (id) => this.tasks.find((t) => t.id === id)?.installed === true,
+    )
   }
 
   private runAutoInstallQueue() {
@@ -410,17 +187,23 @@ class DownloadStore {
   }
 
   async addDownload(task: Partial<DownloadTask> & { id: string; url: string }) {
-    const existing = this.tasks.find((t) => t.status !== "error" && (t.url === task.url || this.isSameModTask(t, task)))
+    const existing = this.tasks.find(
+      (t) => t.status !== "error" && (t.url === task.url || this.isSameModTask(t, task)),
+    )
     if (existing) {
       const merged = {
         autoInstallGamePath: task.autoInstallGamePath || existing.autoInstallGamePath,
-        autoInstallAfterTaskIds: [...new Set([...(existing.autoInstallAfterTaskIds || []), ...(task.autoInstallAfterTaskIds || [])])].filter(Boolean) as string[] | undefined,
+        autoInstallAfterTaskIds: [
+          ...new Set([...(existing.autoInstallAfterTaskIds || []), ...(task.autoInstallAfterTaskIds || [])]),
+        ].filter(Boolean) as string[] | undefined,
         platformModId: task.platformModId || existing.platformModId,
         platformVersionId: task.platformVersionId || existing.platformVersionId,
         modNumber: task.modNumber || existing.modNumber,
         archiveFileName: task.archiveFileName || existing.archiveFileName,
       }
-      if (merged.autoInstallAfterTaskIds && merged.autoInstallAfterTaskIds.length === 0) merged.autoInstallAfterTaskIds = undefined
+      if (merged.autoInstallAfterTaskIds && merged.autoInstallAfterTaskIds.length === 0) {
+        merged.autoInstallAfterTaskIds = undefined
+      }
       this.updateTask(existing.id, merged)
       this.runAutoInstallQueue()
       return { added: false as const, taskId: existing.id }
@@ -453,39 +236,13 @@ class DownloadStore {
     this.emit()
 
     if (typeof window !== "undefined" && window.electronAPI) {
-      const gameName = sanitizeSegment(task.game)
-      const modFolder = resolveDownloadModFolder(task)
-      // 版本分层 mods/<game>/<modFolder>/<versionString>/
-      const versionFolder = task.versionString ? sanitizeSegment(task.versionString) : undefined
-      const versionPath = versionFolder && versionFolder !== "Unknown" ? `${modFolder}\\${versionFolder}` : modFolder
-      let saveDir: string
-      const settings = getDesktopSettings()
-      const isXxmiDownload = String(task.modNumber) === "9" || task.gameId === XXMI_GAME_ID
-      try {
-        if (settings.downloadDirectory) {
-          saveDir = isXxmiDownload
-            ? `${settings.downloadDirectory}\\mods\\XXMI`
-            : `${settings.downloadDirectory}\\mods\\${gameName}\\${versionPath}`
-        } else {
-          const modsDir = await window.electronAPI.getAppModsDir()
-          if (isXxmiDownload) {
-            // XXMI: 直接存 mods/XXMI/, 不做版本分层, 不保留原压缩包名
-            saveDir = `${modsDir}\\XXMI`
-          } else {
-            saveDir = `${modsDir}\\${gameName}\\${versionPath}`
-          }
-        }
-      } catch {
-        saveDir = isXxmiDownload
-          ? `${settings.downloadDirectory || "downloads"}\\mods\\XXMI`
-          : `${settings.downloadDirectory || "downloads"}\\mods\\${gameName}\\${versionPath}`
-      }
+      const saveDir = await resolveDownloadSaveDir(task)
       void window.electronAPI.startDownload(task.url, task.id, task.fileName, saveDir, task.fileHash)
     }
     return { added: true as const, taskId: task.id }
   }
 
-  updateTask(id: string, updates: Partial<DownloadTask>) {
+  updateTask = (id: string, updates: Partial<DownloadTask>) => {
     const index = this.tasks.findIndex((item) => item.id === id)
     if (index === -1) {
       return
@@ -548,134 +305,14 @@ class DownloadStore {
 
   async importToAppMods(id: string) {
     const task = this.tasks.find((item) => item.id === id)
-    if (!task?.savePath || task.status !== "done") return false
-    try {
-      const exists = await window.electronAPI?.fileExists(task.savePath)
-      if (!exists) {
-        this.updateTask(id, { status: "error", installing: false, error: "下载文件不存在" })
-        return false
-      }
-      this.updateTask(id, { installing: true, error: undefined })
-      const imported = await window.electronAPI.importDownloadedMod({
-        gameId: task.gameId || XXMI_GAME_ID,
-        gameName: task.game,
-        sourcePath: task.savePath,
-        sourceType: "download",
-        modName: task.name,
-        platformModId: task.platformModId,
-        platformVersionId: task.platformVersionId,
-        modNumber: task.modNumber,
-        archiveFileName: task.archiveFileName,
-        versionString: task.versionString,
-      })
-      this.updateTask(id, {
-        installing: false,
-        imported: true,
-        managedModId: imported.id,
-        installed: true,
-        installedPath: undefined,
-        error: undefined,
-      })
-      this.emit()
-      return true
-    } catch (err) {
-      logger.error("importToAppMods failed", { download_id: id }, err)
-      this.updateTask(id, { installing: false, error: err instanceof Error ? err.message : "导入失败" })
-      return false
-    }
+    if (!task) return false
+    return importDownloadedTaskToAppMods(task, this.updateTask)
   }
 
   async installToGame(id: string, gamePath: string) {
     const task = this.tasks.find((item) => item.id === id)
-    if (!task?.savePath || task.status !== "done") return false
-
-    if (gamePath === XXMI_IMPORT_MARKER) {
-      return this.importToAppMods(id)
-    }
-
-    try {
-      const exists = await window.electronAPI?.fileExists(task.savePath)
-      if (!exists) {
-        this.updateTask(id, { status: "error", installing: false, error: "下载文件不存在" })
-        return false
-      }
-
-      const gameId = task.gameId || `custom:${task.game}`
-      this.updateTask(id, { installing: true, error: undefined })
-
-      let shouldInstall = true
-      if (!task.managedModId && task.platformModId) {
-        const managed = await window.electronAPI.listManagedMods({ gameId, gameName: task.game })
-        const prior = managed.find((m) => m.platformModId === task.platformModId)
-        if (prior) {
-          if (prior.platformVersionId === task.platformVersionId) {
-            shouldInstall = !prior.installed
-          } else if (prior.installed) {
-            const uninstallResult = await window.electronAPI.uninstallManagedMod({ gameId, gameName: task.game, modId: prior.id, gamePath })
-            if (!uninstallResult.ok) {
-              this.updateTask(id, { installing: false, error: uninstallResult.error || "旧版本卸载失败" })
-              return false
-            }
-          }
-        }
-      }
-
-      const imported = task.managedModId
-        ? { id: task.managedModId }
-        : await window.electronAPI.importDownloadedMod({
-            gameId,
-            gameName: task.game,
-            sourcePath: task.savePath,
-            sourceType: "download",
-            modName: task.name,
-            platformModId: task.platformModId,
-            platformVersionId: task.platformVersionId,
-            modNumber: task.modNumber,
-            archiveFileName: task.archiveFileName,
-            versionString: task.versionString,
-          })
-
-      if (!shouldInstall) {
-        this.updateTask(id, { installing: false, imported: true, managedModId: imported.id, installed: true, installedPath: gamePath, error: undefined })
-        this.emit()
-        return true
-      }
-
-      const result = await window.electronAPI.installManagedMod({
-        gameId,
-        gameName: task.game,
-        modId: imported.id,
-        gamePath,
-      })
-
-      if (!result.ok) {
-        this.updateTask(id, { installing: false, error: result.error || "安装失败" })
-        return false
-      }
-
-      this.updateTask(id, {
-        installing: false,
-        imported: true,
-        managedModId: imported.id,
-        installed: true,
-        installedPath: gamePath,
-        conflicts: result.conflicts,
-        error: undefined,
-      })
-      this.emit()
-      return true
-    } catch (err) {
-      logger.error("installToGame failed", {
-        code: "DL-1001",
-        download_id: id,
-        game_id: task.gameId || `custom:${task.game}`,
-        game_name: task.game,
-        game_path: gamePath,
-        save_path: task.savePath,
-      }, err)
-      this.updateTask(id, { installing: false, error: err instanceof Error ? err.message : "安装失败" })
-      return false
-    }
+    if (!task) return false
+    return installDownloadedTaskToGame(task, gamePath, this.updateTask)
   }
 
   reset() {

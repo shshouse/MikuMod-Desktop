@@ -1,26 +1,21 @@
-import { getErrorMessage } from "@/lib/error"
-import {
-  ArrowLeft,
-  Heart,
-  Loader2,
-  MessageSquare,
-  Send,
-  User,
-} from "lucide-react"
-import { useEffect, useState } from "react"
 import { formatDistanceToNow } from "date-fns"
 import { zhCN } from "date-fns/locale"
+import { ArrowLeft, Heart, Loader2, MessageSquare, Send, User } from "lucide-react"
+import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { SmoothImage } from "@/components/ui/motion-primitives"
 import {
   fetchPostDetail,
-  fetchPostReplies,
   fetchPostLikeStatus,
-  togglePostLike,
+  fetchPostReplies,
   submitPostReply,
+  togglePostLike,
 } from "@/lib/api"
 import type { PostDetailSummary, PostLikeStatus, PostReplySummary } from "@/lib/api"
 import { useDesktopAuth } from "@/lib/auth"
-import { cn } from "@/lib/utils"
+import { getErrorMessage } from "@/lib/error"
+import { showToast } from "@/lib/toast"
+import { cn, staggerStyle } from "@/lib/utils"
 
 interface PostDetailPageProps {
   postId: string
@@ -28,15 +23,18 @@ interface PostDetailPageProps {
   onBack: () => void
 }
 
-const categoryColors: Record<string, string> = {
-  讨论: "bg-blue-500/10 text-blue-400",
-  discussion: "bg-blue-500/10 text-blue-400",
-  教程: "bg-green-500/10 text-green-400",
-  求助: "bg-amber-500/10 text-amber-400",
-  feedback: "bg-amber-500/10 text-amber-400",
-  公告: "bg-purple-500/10 text-purple-400",
-  分享: "bg-pink-500/10 text-pink-400",
-  share: "bg-pink-500/10 text-pink-400",
+function resolveCategoryBadgeClass(category?: string | null) {
+  switch (category) {
+    case "公告":
+      return "border-brand-line bg-brand-soft text-brand"
+    case "教程":
+      return "border-success-line bg-success-soft text-success"
+    case "求助":
+    case "feedback":
+      return "border-warning-line bg-warning-soft text-warning"
+    default:
+      return "border-border bg-secondary text-muted-foreground"
+  }
 }
 
 export function PostDetailPage({ postId, onNavigate, onBack }: PostDetailPageProps) {
@@ -48,6 +46,7 @@ export function PostDetailPage({ postId, onNavigate, onBack }: PostDetailPagePro
   const [likeCount, setLikeCount] = useState(0)
   const [liked, setLiked] = useState(false)
   const [likeLoading, setLikeLoading] = useState(false)
+  const [likeAnimTick, setLikeAnimTick] = useState(0)
 
   const [replyContent, setReplyContent] = useState("")
   const [replyTo, setReplyTo] = useState<{ id: string | number; username: string } | null>(null)
@@ -91,10 +90,12 @@ export function PostDetailPage({ postId, onNavigate, onBack }: PostDetailPagePro
       const result = await togglePostLike(postId)
       setLiked(result.liked)
       setLikeCount(result.count)
+      setLikeAnimTick((n) => n + 1)
     } catch (error) {
       console.error("Failed to toggle post like:", error)
+    } finally {
+      setLikeLoading(false)
     }
-    finally { setLikeLoading(false) }
   }
 
   const handleSubmitReply = async () => {
@@ -105,15 +106,17 @@ export function PostDetailPage({ postId, onNavigate, onBack }: PostDetailPagePro
       setReplyContent("")
       setReplyTo(null)
       if (result._needsReview) {
-        setReplyNotice(result._reviewReason ? `回复已提交审核：${result._reviewReason}` : "回复已提交审核，通过后会展示")
+        setReplyNotice(
+          result._reviewReason ? `回复已提交审核：${result._reviewReason}` : "回复已提交审核，通过后将自动展示",
+        )
         return
       }
       setReplyNotice("")
-      // Refresh replies
       const refreshed = await fetchPostReplies(postId).catch(() => [])
       setReplies(refreshed)
+      showToast({ message: "回复已发送", type: "success" })
     } catch (submitError) {
-      alert(`回复失败: ${getErrorMessage(submitError)}`)
+      showToast({ message: `回复失败：${getErrorMessage(submitError)}`, type: "error" })
     } finally {
       setSubmitting(false)
     }
@@ -121,8 +124,8 @@ export function PostDetailPage({ postId, onNavigate, onBack }: PostDetailPagePro
 
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
-        <Loader2 className="w-8 h-8 animate-spin" />
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
+        <Loader2 className="h-6 w-6 animate-spin" />
         <p className="text-sm">正在加载帖子...</p>
       </div>
     )
@@ -130,179 +133,204 @@ export function PostDetailPage({ postId, onNavigate, onBack }: PostDetailPagePro
 
   if (error || !post) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-4">
-        <MessageSquare className="w-12 h-12 text-muted-foreground/20" />
-        <p className="text-sm">{error || "帖子不存在"}</p>
+      <div className="flex h-full flex-col items-center justify-center gap-4 text-muted-foreground">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-card">
+          <MessageSquare className="h-5 w-5 text-subtle" />
+        </div>
+        <p className="text-sm text-foreground">{error || "帖子不存在"}</p>
         <Button variant="outline" size="sm" onClick={onBack}>
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="h-4 w-4" />
           返回
         </Button>
       </div>
     )
   }
 
-  const catClass = categoryColors[post.category || "讨论"] || "bg-blue-500/10 text-blue-400"
-
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
-      <div className="max-w-3xl mx-auto w-full px-6 py-6 space-y-6">
-        {/* Header */}
+    <div className="flex h-full flex-col overflow-y-auto">
+      <div className="mx-auto w-full max-w-3xl space-y-6 px-6 py-6">
         <div>
-          <button onClick={onBack} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground mb-4 transition-colors">
-            <ArrowLeft className="w-3.5 h-3.5" />
+          <button
+            type="button"
+            onClick={onBack}
+            className="mb-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-transparent px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-secondary hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
             返回社区
           </button>
 
-          <div className="flex items-center gap-2 mb-2">
-            <span className={cn("text-xs font-medium px-2 py-0.5 rounded", catClass)}>
-              {post.category}
+          <div className="mb-2.5 flex items-center gap-2">
+            <span
+              className={cn(
+                "rounded-full border px-2.5 py-0.5 text-xs font-medium",
+                resolveCategoryBadgeClass(post.category),
+              )}
+            >
+              {post.category || "讨论"}
             </span>
-            {post.game?.name && (
-              <span className="text-xs text-muted-foreground/60 bg-secondary px-1.5 py-0.5 rounded">
+            {post.game?.name ? (
+              <span className="rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs text-muted-foreground">
                 {post.game.name}
               </span>
-            )}
+            ) : null}
           </div>
 
-          <h1 className="text-xl font-bold tracking-tight">{post.title}</h1>
+          <h1 className="text-xl font-semibold text-foreground">{post.title}</h1>
 
-          {/* Author meta */}
-          <div className="flex items-center gap-3 mt-3">
+          <div className="mt-3.5 flex items-center gap-3">
             <button
-              className="flex items-center gap-2 hover:underline"
+              type="button"
+              className="flex cursor-pointer items-center gap-2.5 hover:underline"
               onClick={() => post.user?.user_number && onNavigate(`user:${post.user.user_number}`)}
             >
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center overflow-hidden">
+              <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
                 {post.user?.avatar_url ? (
-                  <img src={post.user.avatar_url} alt="" className="w-full h-full object-cover" />
+                  <SmoothImage src={post.user.avatar_url} alt="" className="h-full w-full object-cover" />
                 ) : (
-                  <User className="w-3.5 h-3.5 text-white" />
+                  <User className="h-3.5 w-3.5 text-muted-foreground" />
                 )}
               </div>
-              <span className="text-sm font-medium">{post.user?.username || "匿名用户"}</span>
+              <span className="text-sm font-medium text-foreground">{post.user?.username || "匿名用户"}</span>
             </button>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-subtle">
               {formatDistanceToNow(new Date(post.created_at), { locale: zhCN, addSuffix: true })}
             </span>
           </div>
         </div>
 
-        {/* Content */}
-        <div className="rounded-xl border border-border bg-card p-5">
-          <div className="text-sm text-foreground/85 whitespace-pre-wrap leading-relaxed">
-            {post.content}
-          </div>
+        <div className="surface-panel p-6">
+          <div className="text-sm leading-7 whitespace-pre-wrap text-foreground/90">{post.content}</div>
 
-          {/* Images */}
-          {Array.isArray(post.image_urls) && post.image_urls.length > 0 && (
-            <div className="flex flex-wrap gap-3 mt-4">
+          {Array.isArray(post.image_urls) && post.image_urls.length > 0 ? (
+            <div className="mt-5 flex flex-wrap gap-3">
               {post.image_urls.map((url, i) => (
-                <img
+                <div
                   key={i}
-                  src={url}
-                  alt=""
-                  className="max-h-60 rounded-lg border border-border object-cover"
-                />
+                  className="max-h-64 overflow-hidden rounded-2xl border border-border bg-surface-well"
+                >
+                  <SmoothImage src={url} alt="" className="max-h-64 object-cover" />
+                </div>
               ))}
             </div>
-          )}
+          ) : null}
 
-          {/* Like */}
-          <div className="flex items-center gap-4 mt-5 pt-4 border-t border-border">
+          <div className="mt-6 flex items-center gap-3 border-t border-border pt-4">
             <button
-              onClick={handleLike}
+              type="button"
+              onClick={() => void handleLike()}
               disabled={likeLoading || !currentUser}
+              aria-pressed={liked}
               className={cn(
-                "flex items-center gap-1.5 text-sm transition-colors",
-                liked ? "text-pink-500" : "text-muted-foreground hover:text-pink-500"
+                "tabular inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-[transform,background-color,border-color,color] duration-150 ease-(--ease-spring) active:scale-95 disabled:pointer-events-none disabled:opacity-50",
+                liked
+                  ? "border-brand-line bg-brand-soft text-brand"
+                  : "border-border bg-secondary text-muted-foreground hover:border-border-hover hover:text-foreground",
               )}
             >
-              <Heart className={cn("w-4 h-4", liked && "fill-current")} />
+              <Heart
+                key={likeAnimTick}
+                className={cn("h-3.5 w-3.5", liked && "motion-pop fill-current")}
+              />
               {likeCount}
             </button>
-            <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <MessageSquare className="w-4 h-4" />
+            <span className="tabular inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-3 py-1 text-xs text-muted-foreground">
+              <MessageSquare className="h-3.5 w-3.5" />
               {replies.length} 回复
             </span>
           </div>
         </div>
 
-        {/* Reply form */}
-        {currentUser && (
-          <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-            {replyNotice && (
-              <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-400">
+        {currentUser ? (
+          <div className="surface-panel space-y-3 p-4">
+            {replyNotice ? (
+              <div className="rounded-xl border border-warning-line bg-warning-soft px-3.5 py-2 text-xs text-warning">
                 {replyNotice}
               </div>
-            )}
-            {replyTo && (
+            ) : null}
+            {replyTo ? (
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span>回复 @{replyTo.username}</span>
-                <button onClick={() => setReplyTo(null)} className="text-destructive hover:underline">取消</button>
+                <button
+                  type="button"
+                  onClick={() => setReplyTo(null)}
+                  className="cursor-pointer text-destructive hover:underline"
+                >
+                  取消
+                </button>
               </div>
-            )}
+            ) : null}
             <div className="flex gap-3">
               <textarea
                 value={replyContent}
                 onChange={(e) => setReplyContent(e.target.value)}
                 placeholder="写下你的回复..."
-                className="flex-1 h-16 rounded-lg border border-border bg-background px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-ring"
+                className="surface-well h-20 flex-1 resize-none px-3.5 py-2.5 text-sm text-foreground placeholder:text-subtle focus:border-border-hover focus:outline-none"
               />
               <Button
                 size="sm"
-                onClick={handleSubmitReply}
+                onClick={() => void handleSubmitReply()}
                 disabled={submitting || !replyContent.trim()}
-                className="self-end gap-1"
+                className="self-end"
               >
-                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 发送
               </Button>
             </div>
           </div>
-        )}
+        ) : null}
 
-        {/* Replies */}
         <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-muted-foreground">
-            全部回复 ({replies.length})
-          </h3>
-          {replies.map((reply) => (
-            <div key={reply.id} className="rounded-xl border border-border bg-card p-4">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold text-foreground">全部回复</h3>
+            {replies.length > 0 ? (
+              <span className="tabular rounded-full border border-border bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
+                {replies.length}
+              </span>
+            ) : null}
+          </div>
+          {replies.map((reply, idx) => (
+            <div
+              key={reply.id}
+              style={staggerStyle(idx)}
+              className="surface-panel motion-stagger p-4"
+            >
               <div className="flex items-center justify-between">
                 <button
-                  className="flex items-center gap-2 hover:underline"
+                  type="button"
+                  className="flex cursor-pointer items-center gap-2 hover:underline"
                   onClick={() => reply.user?.user_number && onNavigate(`user:${reply.user.user_number}`)}
                 >
-                  <div className="w-6 h-6 rounded-full bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center overflow-hidden">
+                  <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
                     {reply.user?.avatar_url ? (
-                      <img src={reply.user.avatar_url} alt="" className="w-full h-full object-cover" />
+                      <SmoothImage src={reply.user.avatar_url} alt="" className="h-full w-full object-cover" />
                     ) : (
-                      <User className="w-3 h-3 text-white" />
+                      <User className="h-3 w-3 text-muted-foreground" />
                     )}
                   </div>
-                  <span className="text-xs font-medium">{reply.user?.username || "匿名"}</span>
+                  <span className="text-xs font-medium text-foreground">{reply.user?.username || "匿名"}</span>
                 </button>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs text-subtle">
                   {formatDistanceToNow(new Date(reply.created_at), { locale: zhCN, addSuffix: true })}
                 </span>
               </div>
-              {reply.parent_reply_id && reply.reply_to_user && (
-                <p className="text-xs text-muted-foreground mt-1">回复 @{reply.reply_to_user?.username}</p>
-              )}
-              <p className="text-sm text-foreground/80 mt-2 whitespace-pre-wrap">{reply.content}</p>
-              {currentUser && (
+              {reply.parent_reply_id && reply.reply_to_user ? (
+                <p className="mt-1.5 text-xs text-subtle">回复 @{reply.reply_to_user?.username}</p>
+              ) : null}
+              <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-foreground/85">{reply.content}</p>
+              {currentUser ? (
                 <button
+                  type="button"
                   onClick={() => setReplyTo({ id: reply.id, username: reply.user?.username || "用户" })}
-                  className="text-xs text-muted-foreground hover:text-foreground mt-2 transition-colors"
+                  className="mt-2.5 cursor-pointer text-xs text-muted-foreground transition-colors hover:text-foreground"
                 >
                   回复
                 </button>
-              )}
+              ) : null}
             </div>
           ))}
-          {replies.length === 0 && (
-            <p className="text-sm text-muted-foreground text-center py-8">暂无回复，来抢个沙发吧</p>
-          )}
+          {replies.length === 0 ? (
+            <div className="surface-panel py-12 text-center text-sm text-muted-foreground">暂无回复</div>
+          ) : null}
         </div>
       </div>
     </div>

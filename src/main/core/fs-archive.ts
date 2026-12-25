@@ -59,16 +59,61 @@ export async function copyFileSafe(srcPath: string, destPath: string) {
   await fsPromises.copyFile(srcPath, destPath)
 }
 
-export async function copyDirectoryContents(srcDir: string, destDir: string) {
-  await ensureDir(destDir)
-  const entries = await fsPromises.readdir(srcDir, { withFileTypes: true })
-  for (const entry of entries) {
-    if (JUNK_ENTRY_NAMES.has(entry.name)) continue
-    const srcPath = path.join(srcDir, entry.name)
-    const destPath = path.join(destDir, entry.name)
-    if (entry.isDirectory()) { await copyDirectoryContents(srcPath, destPath); continue }
-    if (entry.isFile()) await copyFileSafe(srcPath, destPath)
+function isContainedInRealRoot(realRoot: string, realTarget: string) {
+  const norm = (p: string) => {
+    const resolved = path.normalize(p)
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
   }
+  const base = norm(realRoot)
+  const target = norm(realTarget)
+  const prefix = base.endsWith(path.sep) ? base : base + path.sep
+  return target === base || target.startsWith(prefix)
+}
+
+export async function assertNoSymlinksInTree(rootDir: string) {
+  const realRoot = await fsPromises.realpath(rootDir)
+  const walk = async (currentDir: string) => {
+    const entries = await fsPromises.readdir(currentDir, { withFileTypes: true })
+    for (const entry of entries) {
+      const entryPath = path.join(currentDir, entry.name)
+      const stat = await fsPromises.lstat(entryPath)
+      if (entry.isSymbolicLink() || stat.isSymbolicLink()) {
+        throw new Error(`压缩包或目录包含不受支持的符号链接: ${entry.name}`)
+      }
+      const realEntry = await fsPromises.realpath(entryPath)
+      if (!isContainedInRealRoot(realRoot, realEntry)) {
+        throw new Error(`压缩包或目录包含越界重解析点: ${entry.name}`)
+      }
+      if (stat.isDirectory()) {
+        await walk(entryPath)
+      }
+    }
+  }
+  await walk(rootDir)
+}
+
+export async function copyDirectoryContents(srcDir: string, destDir: string) {
+  const realRoot = await fsPromises.realpath(srcDir)
+  const copyWalk = async (currentSrc: string, currentDest: string) => {
+    await ensureDir(currentDest)
+    const entries = await fsPromises.readdir(currentSrc, { withFileTypes: true })
+    for (const entry of entries) {
+      if (JUNK_ENTRY_NAMES.has(entry.name)) continue
+      const srcPath = path.join(currentSrc, entry.name)
+      const stat = await fsPromises.lstat(srcPath)
+      if (entry.isSymbolicLink() || stat.isSymbolicLink()) {
+        throw new Error(`导入目录包含不受支持的符号链接: ${entry.name}`)
+      }
+      const realSrc = await fsPromises.realpath(srcPath)
+      if (!isContainedInRealRoot(realRoot, realSrc)) {
+        throw new Error(`导入目录包含越界重解析点: ${entry.name}`)
+      }
+      const destPath = path.join(currentDest, entry.name)
+      if (stat.isDirectory()) { await copyWalk(srcPath, destPath); continue }
+      if (stat.isFile()) await copyFileSafe(srcPath, destPath)
+    }
+  }
+  await copyWalk(srcDir, destDir)
 }
 
 export function hashFile(filePath: string): Promise<string> {
@@ -115,7 +160,8 @@ async function extractRarArchive(sourcePath: string, destDir: string) {
   }
 }
 
-async function verifyExtractedOutputNotEmpty(destDir: string) {
+async function verifyExtractedOutput(destDir: string) {
+  await assertNoSymlinksInTree(destDir)
   const entries = await fsPromises.readdir(destDir)
   if (entries.length === 0) {
     throw new Error('压缩包为空或未解压出任何文件')
@@ -129,14 +175,20 @@ export async function extractArchive(sourcePath: string, destDir: string) {
   if (ext === '.rar') {
     try {
       await extractRarArchive(sourcePath, destDir)
-      await verifyExtractedOutputNotEmpty(destDir)
+      await verifyExtractedOutput(destDir)
       return
     } catch (rarErr: any) {
+      if (rarErr?.message?.includes('符号链接') || rarErr?.message?.includes('越界')) {
+        throw rarErr
+      }
       try {
         await runCommand('tar', ['-xf', sourcePath, '-C', destDir])
-        await verifyExtractedOutputNotEmpty(destDir)
+        await verifyExtractedOutput(destDir)
         return
-      } catch {
+      } catch (tarErr: any) {
+        if (tarErr?.message?.includes('符号链接') || tarErr?.message?.includes('越界')) {
+          throw tarErr
+        }
         throw new Error(`RAR 解压失败: ${rarErr?.message || '不支持的 RAR 压缩包'}`)
       }
     }
@@ -146,16 +198,22 @@ export async function extractArchive(sourcePath: string, destDir: string) {
     const sevenZipExe = resolve7zaBinaryPath()
     if (fs.existsSync(sevenZipExe)) {
       await runCommand(sevenZipExe, ['x', '-y', `-o${destDir}`, sourcePath])
-      await verifyExtractedOutputNotEmpty(destDir)
+      await verifyExtractedOutput(destDir)
       return
     }
   } catch (sevenZipError: any) {
+    if (sevenZipError?.message?.includes('符号链接') || sevenZipError?.message?.includes('越界')) {
+      throw sevenZipError
+    }
     if (ext === '.7z') {
       try {
         await runCommand('tar', ['-xf', sourcePath, '-C', destDir])
-        await verifyExtractedOutputNotEmpty(destDir)
+        await verifyExtractedOutput(destDir)
         return
-      } catch {
+      } catch (tarErr: any) {
+        if (tarErr?.message?.includes('符号链接') || tarErr?.message?.includes('越界')) {
+          throw tarErr
+        }
         throw new Error(`7z 解压失败: ${sevenZipError?.message || '文件损坏或受密码保护'}`)
       }
     }
@@ -163,9 +221,12 @@ export async function extractArchive(sourcePath: string, destDir: string) {
 
   try {
     await runCommand('tar', ['-xf', sourcePath, '-C', destDir])
-    await verifyExtractedOutputNotEmpty(destDir)
+    await verifyExtractedOutput(destDir)
     return
   } catch (error: any) {
+    if (error?.message?.includes('符号链接') || error?.message?.includes('越界')) {
+      throw error
+    }
     if (ext !== '.zip') throw new Error(`不支持的压缩包或解压失败: ${error.message}`)
   }
 
@@ -173,7 +234,7 @@ export async function extractArchive(sourcePath: string, destDir: string) {
   const escapedDest = destDir.replace(/'/g, "''")
   const command = `Expand-Archive -LiteralPath '${escapedSource}' -DestinationPath '${escapedDest}' -Force`
   await runCommand('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command])
-  await verifyExtractedOutputNotEmpty(destDir)
+  await verifyExtractedOutput(destDir)
 }
 
 export async function resolveContentRoot(extractDir: string) {

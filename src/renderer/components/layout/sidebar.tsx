@@ -1,13 +1,8 @@
-import { cn } from "@/lib/utils"
-import { useDownloadStore } from "@/download/download-store"
-import {
-  Gamepad2,
-  Download,
-  MessageSquare,
-  Search,
-  Zap,
-} from "lucide-react"
+import { Download, Gamepad2, MessageSquare, Search, Zap } from "lucide-react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import logoImg from "@/assets/logo.png"
+import { useDownloadStore } from "@/download/download-store"
+import { cn } from "@/lib/utils"
 
 interface InstalledGame {
   id: string
@@ -29,78 +24,157 @@ const topNavItems = [
 ]
 
 export function Sidebar({ activeTab, onTabChange, installedGames = [] }: SidebarProps) {
-  const resolvedActive = activeTab.startsWith("game:") ? "games" : activeTab
-  const downloadTaskCount = useDownloadStore.useStore().length
+  const downloadTasks = useDownloadStore.useStore()
+  const activeDownloadCount = downloadTasks.filter((t) => t.status === "downloading").length
+  const totalDownloadCount = downloadTasks.length
+
+  const resolvedNavKey = activeTab.startsWith("game:")
+    ? installedGames.some((g) => `game:${g.id}` === activeTab)
+      ? activeTab
+      : "games"
+    : topNavItems.some((i) => i.id === activeTab)
+      ? activeTab
+      : ""
+
+  const navRef = useRef<HTMLElement>(null)
+  const itemRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const [pill, setPill] = useState<{ y: number; height: number; visible: boolean }>({
+    y: 0,
+    height: 36,
+    visible: false,
+  })
+
+  const measurePill = useCallback(() => {
+    const navEl = navRef.current
+    const activeBtn = resolvedNavKey ? itemRefs.current.get(resolvedNavKey) : undefined
+    if (!navEl || !activeBtn) {
+      setPill((prev) => (prev.visible ? { ...prev, visible: false } : prev))
+      return
+    }
+    setPill({
+      y: activeBtn.offsetTop,
+      height: activeBtn.offsetHeight,
+      visible: true,
+    })
+  }, [resolvedNavKey])
+
+  useLayoutEffect(() => {
+    measurePill()
+  }, [measurePill, installedGames.length])
+
+  useEffect(() => {
+    const navEl = navRef.current
+    if (!navEl || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(() => measurePill())
+    observer.observe(navEl)
+    return () => observer.disconnect()
+  }, [measurePill])
 
   return (
-    <aside className="w-48 shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-full">
-      {/* Logo 拖拽区，高度与 TopBar 对齐 */}
-      <div className="drag-region flex items-center px-4 h-14 border-b border-sidebar-border shrink-0">
-        <img src={logoImg} alt="MikuMod" className="h-6 no-drag invert brightness-200" />
+    <aside className="flex h-full w-52 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
+      <div className="drag-region flex h-14 shrink-0 items-center border-b border-sidebar-border px-5">
+        <img src={logoImg} alt="MikuMod" className="no-drag h-6 invert brightness-200" />
       </div>
 
-      {/* Navigation - top */}
-      <nav className="flex-1 flex flex-col px-3 pt-3 gap-1 overflow-y-auto">
+      <nav ref={navRef} className="relative flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-3">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute right-3 left-3 rounded-xl border border-border-hover bg-sidebar-accent",
+            pill.visible ? "opacity-100" : "opacity-0",
+          )}
+          style={{
+            height: `${pill.height}px`,
+            transform: `translate3d(0, ${pill.y}px, 0)`,
+            transition:
+              "transform 230ms var(--ease-spring), height 200ms var(--ease-spring), opacity 150ms var(--ease-std)",
+          }}
+        />
+
         {topNavItems.map((item) => {
           const Icon = item.icon
-          const isActive = resolvedActive === item.id
+          const isActive = resolvedNavKey === item.id
           return (
             <button
               key={item.id}
+              ref={(el) => {
+                if (el) itemRefs.current.set(item.id, el)
+                else itemRefs.current.delete(item.id)
+              }}
+              type="button"
               onClick={() => onTabChange(item.id)}
               className={cn(
-                "w-full h-9 flex items-center gap-3 px-3 py-2 rounded-xl transition-all duration-150 text-left",
+                "group relative z-10 flex h-9 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-left transition-colors duration-150",
                 isActive
-                  ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                  : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+                  ? "text-sidebar-accent-foreground"
+                  : "text-sidebar-foreground hover:bg-white/[0.03] hover:text-foreground",
               )}
             >
-              <Icon className={cn("w-4 h-4 shrink-0", isActive && "text-blue-400")} />
-              <span className={cn("text-sm", isActive ? "font-medium" : "font-normal")}>
-                {item.label}
-              </span>
-              {item.id === "downloads" && downloadTaskCount > 0 ? (
-                <span className="ml-auto min-w-5 rounded-full bg-blue-500/15 px-1.5 py-0.5 text-center text-xs font-semibold text-blue-400">
-                  {downloadTaskCount}
+              <Icon
+                className={cn(
+                  "h-4 w-4 shrink-0 transition-[transform,color] duration-200 ease-(--ease-spring)",
+                  isActive
+                    ? "scale-105 text-foreground"
+                    : "text-muted-foreground group-hover:scale-105 group-hover:text-foreground",
+                )}
+              />
+              <span className={cn("text-sm", isActive ? "font-medium" : "font-normal")}>{item.label}</span>
+              {item.id === "downloads" && totalDownloadCount > 0 ? (
+                <span
+                  className={cn(
+                    "motion-pop tabular ml-auto inline-flex min-w-5 items-center justify-center rounded-full border px-1.5 py-0.5 text-[11px] font-medium",
+                    activeDownloadCount > 0
+                      ? "border-brand-line bg-brand-soft text-brand"
+                      : "border-border bg-raised text-muted-foreground",
+                  )}
+                >
+                  {totalDownloadCount}
                 </span>
               ) : null}
             </button>
           )
         })}
 
-        {/* 已安装游戏 */}
-        {installedGames.length > 0 && (
+        {installedGames.length > 0 ? (
           <>
-            <div className="h-px bg-sidebar-border my-2 mx-3" />
-            <div className="px-3 mb-1">
-              <span className="text-xs font-medium text-muted-foreground/60 uppercase tracking-wider">
-                已安装游戏
-              </span>
+            <div className="mx-2 my-2.5 h-px bg-sidebar-border" />
+            <div className="mb-1 px-3">
+              <span className="text-xs font-medium text-subtle">已配置游戏</span>
             </div>
             {installedGames.map((game) => {
               const tabId = `game:${game.id}`
-              const isActive = activeTab === tabId
+              const isActive = resolvedNavKey === tabId
               return (
                 <button
                   key={game.id}
+                  ref={(el) => {
+                    if (el) itemRefs.current.set(tabId, el)
+                    else itemRefs.current.delete(tabId)
+                  }}
+                  type="button"
                   onClick={() => onTabChange(tabId)}
                   title={game.name}
                   className={cn(
-                    "w-full h-8 flex items-center gap-2.5 px-3 py-1.5 rounded-xl transition-all duration-150 text-left",
+                    "group relative z-10 flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left transition-colors duration-150",
                     isActive
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                      : "text-sidebar-foreground/60 hover:bg-sidebar-accent/40 hover:text-sidebar-foreground"
+                      ? "text-sidebar-accent-foreground"
+                      : "text-sidebar-foreground hover:bg-white/[0.03] hover:text-foreground",
                   )}
                 >
-                  <Gamepad2 className={cn("w-3.5 h-3.5 shrink-0", isActive && "text-blue-400")} />
-                  <span className={cn("text-xs truncate", isActive ? "font-medium" : "font-normal")}>
+                  <Gamepad2
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0 transition-[transform,color] duration-200 ease-(--ease-spring)",
+                      isActive ? "scale-105 text-foreground" : "text-subtle group-hover:text-foreground",
+                    )}
+                  />
+                  <span className={cn("truncate text-xs", isActive ? "font-medium" : "font-normal")}>
                     {game.name}
                   </span>
                 </button>
               )
             })}
           </>
-        )}
+        ) : null}
       </nav>
     </aside>
   )

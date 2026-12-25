@@ -1,14 +1,13 @@
 import https from 'https'
-import net from 'net'
 import type http from 'http'
 import { UPSTREAM_TIMEOUT_MS } from './constants'
 import { acceleratorState } from './state'
-import { normalizeDomain } from './domains'
+import { isSupportedAcceleratorHost, normalizeDomain, normalizeIP } from './domains'
 import { resolveCandidatesViaDoh } from './dns'
 
 export function isAcceleratedDomain(domain: string) {
   const safeDomain = normalizeDomain(domain)
-  if (!safeDomain) return false
+  if (!safeDomain || !isSupportedAcceleratorHost(safeDomain)) return false
   const domains = acceleratorState.activeDomains.length > 0
     ? acceleratorState.activeDomains
     : Object.keys(acceleratorState.resolved)
@@ -29,8 +28,9 @@ export async function resolveAcceleratedDomainIP(domain: string) {
 function getResolvedCandidates(domain: string, primaryIP: string) {
   const candidates: string[] = []
   const seen = new Set<string>()
-  const add = (ip: string) => {
-    if (!net.isIP(ip) || seen.has(ip)) return
+  const add = (rawIp: string) => {
+    const ip = normalizeIP(rawIp)
+    if (!ip || seen.has(ip)) return
     seen.add(ip)
     candidates.push(ip)
   }

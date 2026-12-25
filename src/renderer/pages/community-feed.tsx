@@ -1,27 +1,31 @@
-import { Clock, ExternalLink, Loader2, MessageSquare, ThumbsUp, User } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
 import { formatDistanceToNow } from "date-fns"
 import { zhCN } from "date-fns/locale"
+import { Clock, ExternalLink, Loader2, MessageSquare, ThumbsUp, User } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { SmoothImage } from "@/components/ui/motion-primitives"
 import { fetchPosts } from "@/lib/api"
 import type { CommunityPostSummary } from "@/lib/api"
 import { getDesktopSettings } from "@/lib/desktop-config"
+import { cn, staggerStyle } from "@/lib/utils"
 
 interface CommunityFeedProps {
   searchQuery: string
   onNavigate?: (tab: string) => void
 }
 
-const categoryColors: Record<string, string> = {
-  默认: "bg-blue-500/10 text-blue-400",
-  discussion: "bg-blue-500/10 text-blue-400",
-  讨论: "bg-blue-500/10 text-blue-400",
-  教程: "bg-green-500/10 text-green-400",
-  feedback: "bg-amber-500/10 text-amber-400",
-  求助: "bg-amber-500/10 text-amber-400",
-  公告: "bg-purple-500/10 text-purple-400",
-  share: "bg-pink-500/10 text-pink-400",
-  分享: "bg-pink-500/10 text-pink-400",
+function resolveCategoryBadgeClass(category?: string | null) {
+  switch (category) {
+    case "公告":
+      return "border-brand-line bg-brand-soft text-brand"
+    case "教程":
+      return "border-success-line bg-success-soft text-success"
+    case "求助":
+    case "feedback":
+      return "border-warning-line bg-warning-soft text-warning"
+    default:
+      return "border-border bg-secondary text-muted-foreground"
+  }
 }
 
 export function CommunityFeed({ searchQuery, onNavigate }: CommunityFeedProps) {
@@ -33,7 +37,7 @@ export function CommunityFeed({ searchQuery, onNavigate }: CommunityFeedProps) {
   const PAGE_SIZE = 20
 
   useEffect(() => {
-    loadPosts(1)
+    void loadPosts(1)
   }, [])
 
   async function loadPosts(p: number) {
@@ -72,6 +76,11 @@ export function CommunityFeed({ searchQuery, onNavigate }: CommunityFeedProps) {
   }, [posts, searchQuery])
 
   const openPost = (postId: string | number) => {
+    if (postId === "new") {
+      const settings = getDesktopSettings()
+      void window.electronAPI?.openExternal(`${settings.webBaseUrl}/forum/new`)
+      return
+    }
     if (onNavigate) {
       onNavigate(`post:${postId}`)
     } else {
@@ -83,31 +92,32 @@ export function CommunityFeed({ searchQuery, onNavigate }: CommunityFeedProps) {
   const hasMore = page * PAGE_SIZE < total
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
-      <div className="p-5 space-y-4">
-        {/* Page header */}
+    <div className="flex h-full flex-col overflow-y-auto">
+      <div className="space-y-5 p-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold tracking-tight">社区</h2>
-          <Button variant="outline" size="sm" className="rounded-lg" onClick={() => void openPost("new")}>
-            <ExternalLink className="w-4 h-4" />
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">社区动态</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">模组交流、制作教程与问题求助</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => openPost("new")}>
+            <ExternalLink className="h-3.5 w-3.5" />
             去网页发帖
           </Button>
         </div>
 
-        {/* Posts list card */}
-        <div className="rounded-2xl bg-card p-4">
+        <div className="surface-panel p-5">
           {isLoading ? (
-            <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
-              <Loader2 className="w-8 h-8 animate-spin" />
+            <div className="flex h-64 flex-col items-center justify-center gap-3 text-muted-foreground">
+              <Loader2 className="h-6 w-6 animate-spin" />
               <p className="text-sm">正在加载帖子...</p>
             </div>
           ) : filteredPosts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
-              <p className="text-sm">没有匹配的帖子</p>
+            <div className="flex h-64 flex-col items-center justify-center gap-2 text-muted-foreground">
+              <p className="text-sm text-foreground">没有匹配的帖子</p>
             </div>
           ) : (
-            <div className="space-y-2">
-              {filteredPosts.map((post) => {
+            <div className="space-y-2.5">
+              {filteredPosts.map((post, idx) => {
                 const author = post.user || post.author
                 const coverImage = Array.isArray(post.image_urls) && post.image_urls.length > 0 ? post.image_urls[0] : null
                 const dateStr = post.created_at
@@ -117,74 +127,87 @@ export function CommunityFeed({ searchQuery, onNavigate }: CommunityFeedProps) {
                 return (
                   <div
                     key={post.id}
-                    className="group flex items-start gap-4 p-3.5 rounded-xl bg-background border border-border/50 hover:border-blue-500/30 transition-all duration-200"
+                    style={staggerStyle(idx)}
+                    onClick={() => openPost(post.id)}
+                    className="surface-card-interactive motion-stagger group flex cursor-pointer items-start gap-4 rounded-2xl bg-background/60 p-4"
                   >
-                    <div className="shrink-0 w-9 h-9 rounded-full bg-gradient-to-br from-blue-500/10 to-cyan-400/10 border border-blue-500/20 flex items-center justify-center overflow-hidden">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
                       {author?.avatar_url ? (
-                        <img src={author.avatar_url} alt="avatar" className="w-full h-full object-cover" />
+                        <SmoothImage src={author.avatar_url} alt="" className="h-full w-full object-cover" />
                       ) : (
-                        <User className="w-4 h-4 text-blue-500/50" />
+                        <User className="h-4 w-4 text-muted-foreground" />
                       )}
                     </div>
 
-                    <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex items-center gap-2">
-                        <span className={`text-xs font-medium px-2 py-0.5 rounded-md ${categoryColors[post.category || "默认"] || "bg-muted text-muted-foreground"}`}>
-                          {post.category || "默认"}
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                            resolveCategoryBadgeClass(post.category),
+                          )}
+                        >
+                          {post.category || "讨论"}
                         </span>
-                        <button className="text-left min-w-0" onClick={() => void openPost(post.id)}>
-                          <h3 className="text-sm font-medium text-foreground/90 group-hover:text-blue-400 transition-colors truncate">
-                            {post.title}
-                          </h3>
-                        </button>
+                        <h3 className="truncate text-sm font-semibold text-foreground transition-colors group-hover:text-white">
+                          {post.title}
+                        </h3>
                       </div>
 
-                      <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
-                        <span className="font-medium">{author?.username || "未知用户"}</span>
-                        <span className="flex items-center gap-1.5 opacity-80">
-                          <Clock className="w-3 h-3" />
+                      <div className="tabular flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                        <span className="font-medium text-foreground/85">{author?.username || "匿名用户"}</span>
+                        <span className="flex items-center gap-1.5 text-subtle">
+                          <Clock className="h-3 w-3" />
                           {dateStr}
                         </span>
-                        <span className="flex items-center gap-1.5 opacity-80">
-                          <MessageSquare className="w-3 h-3" />
+                        <span className="flex items-center gap-1.5 text-subtle">
+                          <MessageSquare className="h-3 w-3" />
                           {post.reply_count || 0}
                         </span>
-                        <span className="flex items-center gap-1.5 opacity-80">
-                          <ThumbsUp className="w-3 h-3" />
+                        <span className="flex items-center gap-1.5 text-subtle">
+                          <ThumbsUp className="h-3 w-3" />
                           {post.like_count || 0}
                         </span>
                       </div>
 
-                      {coverImage && (
-                        <button
-                          className="mt-2 block w-full max-w-xs overflow-hidden rounded-lg border border-border/50 bg-muted/30"
-                          onClick={() => void openPost(post.id)}
-                        >
-                          <img src={coverImage} alt={post.title || "post image"} className="h-28 w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
-                        </button>
-                      )}
+                      {coverImage ? (
+                        <div className="mt-2.5 h-28 w-full max-w-xs overflow-hidden rounded-xl border border-border bg-surface-well">
+                          <SmoothImage
+                            src={coverImage}
+                            alt={post.title || ""}
+                            className="h-full w-full object-cover transition-transform duration-350 ease-(--ease-spring) group-hover:scale-[1.03]"
+                          />
+                        </div>
+                      ) : null}
                     </div>
 
-                    <Button variant="ghost" size="sm" className="rounded-lg shrink-0" onClick={() => openPost(post.id)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        openPost(post.id)
+                      }}
+                    >
                       查看
                     </Button>
                   </div>
                 )
               })}
 
-              {hasMore && (
-                <div className="text-center py-4">
+              {hasMore ? (
+                <div className="pt-4 text-center">
                   <Button
                     variant="outline"
-                    size="sm"
-                    className="rounded-lg"
-                    onClick={() => loadPosts(page + 1)}
+                    size="pill"
+                    onClick={() => void loadPosts(page + 1)}
                     disabled={loadingMore}
                   >
-                    {loadingMore ? <Loader2 className="w-4 h-4 animate-spin" /> : `加载更多 (${posts.length}/${total})`}
+                    {loadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : `加载更多 (${posts.length}/${total})`}
                   </Button>
                 </div>
-              )}
+              ) : null}
             </div>
           )}
         </div>

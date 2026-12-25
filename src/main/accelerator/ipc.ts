@@ -3,7 +3,7 @@ import fs from 'fs'
 import { ipcMain } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import { acceleratorState, resetRuntimeState } from './state'
-import { normalizeDomain, normalizeEnabledDomains } from './domains'
+import { isSupportedAcceleratorHost, normalizeDomain, normalizeEnabledDomains, normalizeIP } from './domains'
 import { resolveCandidatesViaDoh, tcpPing } from './dns'
 import {
   loadOrCreateCA,
@@ -49,8 +49,9 @@ export function registerAcceleratorIPC() {
   }))
 
   ipcMain.handle(IpcChannels.accelerator.setDomains, (_e, domains) => {
-    acceleratorState.domains = domains
-    saveCache(domains)
+    const bounded = Array.isArray(domains) ? domains.slice(0, 200) : []
+    acceleratorState.domains = bounded
+    saveCache(bounded)
     return { success: true }
   })
 
@@ -63,7 +64,7 @@ export function registerAcceleratorIPC() {
 
   ipcMain.handle(IpcChannels.accelerator.resolve, async (_e, domain) => {
     const safeDomain = normalizeDomain(domain)
-    if (!safeDomain) return null
+    if (!safeDomain || !isSupportedAcceleratorHost(safeDomain)) return null
     const candidates = await resolveCandidatesViaDoh(safeDomain)
     const ip = candidates[0] || null
     if (ip) {
@@ -256,11 +257,19 @@ export function registerAcceleratorIPC() {
 
   ipcMain.handle(IpcChannels.accelerator.checkHosts, async () => containsMikuModEntries(readHostsFile()) || await hasSystemProxyResidual())
 
-  ipcMain.handle(IpcChannels.accelerator.ping, async (_e, ip) => await tcpPing(ip))
+  ipcMain.handle(IpcChannels.accelerator.ping, async (_e, ip) => {
+    const safeIp = normalizeIP(ip)
+    if (!safeIp) return null
+    return await tcpPing(safeIp)
+  })
 
   ipcMain.handle(IpcChannels.accelerator.pingBoth, async (_e, domain, ip) => {
-    const before = await tcpPing(domain, 443, 2000)
-    const after = await tcpPing(ip, 443, 2000)
+    const safeDomain = normalizeDomain(domain)
+    const safeIp = normalizeIP(ip)
+    const before = safeDomain && isSupportedAcceleratorHost(safeDomain)
+      ? await tcpPing(safeDomain, 443, 2000)
+      : null
+    const after = safeIp ? await tcpPing(safeIp, 443, 2000) : null
     return { before, after }
   })
 }

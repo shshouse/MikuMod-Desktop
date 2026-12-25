@@ -2,17 +2,20 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
+  Globe,
   LogOut,
-  Mail,
   Search,
   Settings,
   User,
+  X,
 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { SmoothImage } from "@/components/ui/motion-primitives"
 import { fetchMyProfile, fetchUnreadNotifications } from "@/lib/api"
-import { getDesktopSettings } from "@/lib/desktop-config"
 import { applyDesktopAuthSession, signOutDesktop, useDesktopAuth } from "@/lib/auth"
+import { getDesktopSettings } from "@/lib/desktop-config"
 import { showToast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
 
 interface TopBarProps {
   activeTab: string
@@ -80,7 +83,6 @@ export function TopBar({
     }
   }, [authUserId, loadNotifications])
 
-  // Deep Link: handle auth callback from web login
   useEffect(() => {
     let unmounted = false
 
@@ -114,7 +116,7 @@ export function TopBar({
         showToast({ message: "登录回调解析失败，请重试", type: "error" })
       }
     }
-    
+
     const unsubscribe = window.electronAPI?.onDeepLink?.(handler)
 
     return () => {
@@ -126,7 +128,6 @@ export function TopBar({
   const handleLogin = async () => {
     const settings = getDesktopSettings()
     const loginUrl = `${settings.webBaseUrl}/login?redirect=desktop`
-    // Prefer embedded login window; fall back to system browser
     if (window.electronAPI?.openLoginWindow) {
       await window.electronAPI.openLoginWindow(loginUrl)
     } else {
@@ -136,11 +137,10 @@ export function TopBar({
 
   const handleLogout = async () => {
     setShowUserMenu(false)
-    showToast({ message: "退出登录中 (づ｡◕‿‿◕｡)づ", type: "info", duration: 1200 })
     setUserProfile(null)
     setUnreadCount(0)
     await signOutDesktop()
-    showToast({ message: "已退出登录 (｀・ω・´)", type: "success" })
+    showToast({ message: "已退出登录", type: "success" })
   }
 
   useEffect(() => {
@@ -150,8 +150,15 @@ export function TopBar({
         setShowUserMenu(false)
       }
     }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowUserMenu(false)
+    }
     document.addEventListener("mousedown", onClickOutside)
-    return () => document.removeEventListener("mousedown", onClickOutside)
+    window.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("mousedown", onClickOutside)
+      window.removeEventListener("keydown", onKeyDown)
+    }
   }, [showUserMenu])
 
   const openWebPath = async (path: string) => {
@@ -163,107 +170,140 @@ export function TopBar({
     activeTab === "community" ? "搜索帖子标题..." : activeTab === "games" ? "搜索游戏..." : "搜索模组..."
 
   return (
-    <>
-      <div className="drag-region h-14 shrink-0 border-b border-border flex items-center justify-between pl-4 pr-[144px] gap-4 bg-background">
-        <div className="flex items-center gap-2 no-drag">
-          <button
-            onClick={onBack}
-            disabled={!canGoBack}
-            className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            onClick={onForward}
-            disabled={!canGoForward}
-            className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+    <header className="drag-region flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border bg-background/95 pr-[144px] pl-4">
+      <div className="no-drag flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onBack}
+          disabled={!canGoBack}
+          aria-label="后退"
+          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-transparent text-muted-foreground transition-[transform,background-color,color,border-color] duration-150 ease-(--ease-spring) hover:border-border hover:bg-raised hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={onForward}
+          disabled={!canGoForward}
+          aria-label="前进"
+          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-transparent text-muted-foreground transition-[transform,background-color,color,border-color] duration-150 ease-(--ease-spring) hover:border-border hover:bg-raised hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-35"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
 
-          <div className="relative ml-2">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder={placeholder}
-              value={searchQuery}
-              onChange={(event) => onSearchChange(event.target.value)}
-              className="w-64 h-8 pl-8 pr-3 rounded-full border border-border bg-muted/50 text-xs placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-ring focus:bg-background transition-colors"
-            />
-          </div>
-        </div>
-
-        <div className="flex-1" />
-
-        <div className="flex items-center gap-1 no-drag">
-          <button
-            onClick={() => onNavigate("notifications")}
-            className="relative w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
-            title="打开通知中心"
-          >
-            <Bell className="w-4 h-4" />
-            {unreadCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-4 h-4 rounded-full bg-red-500 text-xs text-white px-1 flex items-center justify-center border border-background">
-                {Math.min(unreadCount, 99)}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => openWebPath("/forum")}
-            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
-            title="打开社区"
-          >
-            <Mail className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => onNavigate("settings")}
-            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
-            title="打开设置"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-
-          <div className="w-px h-5 bg-border mx-1" />
-
-          <div className="relative" ref={userMenuRef}>
+        <div className="group relative ml-2">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-subtle transition-colors duration-150 group-focus-within:text-foreground" />
+          <input
+            type="text"
+            placeholder={placeholder}
+            value={searchQuery}
+            onChange={(event) => onSearchChange(event.target.value)}
+            className="h-8.5 w-64 rounded-full border border-border bg-surface-well pr-8 pl-8.5 text-xs text-foreground placeholder:text-subtle transition-[border-color,background-color,box-shadow] duration-200 ease-(--ease-std) hover:border-border-hover focus:border-border-hover focus:bg-card focus:outline-none"
+          />
+          {searchQuery ? (
             <button
-              onClick={() => {
-                if (!userProfile) {
-                  handleLogin()
-                  return
-                }
-                setShowUserMenu((v) => !v)
-              }}
-              className="flex items-center gap-2 px-2 py-1.5 rounded-full hover:bg-muted transition-colors"
+              type="button"
+              aria-label="清除搜索"
+              onClick={() => onSearchChange("")}
+              className="absolute top-1/2 right-2 flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-subtle transition-colors hover:bg-raised hover:text-foreground"
             >
-              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shadow-sm overflow-hidden border border-blue-500/20">
-                {userProfile?.avatar_url ? (
-                  <img src={userProfile.avatar_url} alt="avatar" className="w-full h-full object-cover" />
-                ) : (
-                  <User className="w-3.5 h-3.5 text-white" />
-                )}
-              </div>
-              <span className="text-xs font-medium text-foreground/80 max-w-[100px] truncate">
-                {userProfile?.username || "点击登录"}
-              </span>
+              <X className="h-3 w-3" />
             </button>
-
-            {showUserMenu && userProfile && (
-              <div className="absolute right-0 top-full mt-1 w-32 flex flex-col bg-popover border border-border rounded-lg shadow-lg overflow-hidden z-50">
-                <button
-                  onClick={() => void handleLogout()}
-                  className="w-full text-left px-4 py-2 text-xs text-destructive hover:bg-muted flex items-center gap-2 transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  退出登录
-                </button>
-              </div>
-            )}
-          </div>
+          ) : null}
         </div>
       </div>
-    </>
+
+      <div className="flex-1" />
+
+      <div className="no-drag flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => onNavigate("notifications")}
+          aria-label="通知中心"
+          title="通知中心"
+          className={cn(
+            "relative flex h-8.5 w-8.5 cursor-pointer items-center justify-center rounded-full transition-[transform,background-color,color] duration-150 ease-(--ease-spring) active:scale-95",
+            activeTab === "notifications"
+              ? "bg-raised text-foreground"
+              : "text-muted-foreground hover:bg-raised hover:text-foreground",
+          )}
+        >
+          <Bell className="h-4 w-4" />
+          {unreadCount > 0 ? (
+            <span className="motion-pop tabular absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-background bg-brand px-1 text-[10px] font-semibold text-primary-foreground">
+              {Math.min(unreadCount, 99)}
+            </span>
+          ) : null}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void openWebPath("/forum")}
+          aria-label="打开网页社区"
+          title="打开网页社区"
+          className="flex h-8.5 w-8.5 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[transform,background-color,color] duration-150 ease-(--ease-spring) hover:bg-raised hover:text-foreground active:scale-95"
+        >
+          <Globe className="h-4 w-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate("settings")}
+          aria-label="偏好设置"
+          title="偏好设置"
+          className={cn(
+            "flex h-8.5 w-8.5 cursor-pointer items-center justify-center rounded-full transition-[transform,background-color,color] duration-150 ease-(--ease-spring) active:scale-95",
+            activeTab === "settings"
+              ? "bg-raised text-foreground"
+              : "text-muted-foreground hover:bg-raised hover:text-foreground",
+          )}
+        >
+          <Settings className="h-4 w-4" />
+        </button>
+
+        <div className="mx-1.5 h-4 w-px bg-border" />
+
+        <div className="relative" ref={userMenuRef}>
+          <button
+            type="button"
+            onClick={() => {
+              if (!userProfile) {
+                void handleLogin()
+                return
+              }
+              setShowUserMenu((v) => !v)
+            }}
+            className="flex cursor-pointer items-center gap-2 rounded-full border border-transparent py-1 pr-3 pl-1.5 transition-[transform,background-color,border-color] duration-150 ease-(--ease-spring) hover:border-border hover:bg-raised active:scale-[0.98]"
+          >
+            <div className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
+              {userProfile?.avatar_url ? (
+                <SmoothImage src={userProfile.avatar_url} alt={userProfile.username} className="h-full w-full object-cover" />
+              ) : (
+                <User className="h-3.5 w-3.5 text-muted-foreground" />
+              )}
+            </div>
+            <span className="max-w-[104px] truncate text-xs font-medium text-foreground">
+              {userProfile?.username || "登录账号"}
+            </span>
+          </button>
+
+          {showUserMenu && userProfile ? (
+            <div
+              className="motion-dialog-in absolute top-full right-0 z-50 mt-1.5 w-36 overflow-hidden rounded-xl border border-border-hover bg-popover p-1"
+              style={{ boxShadow: "var(--shadow-overlay)" }}
+            >
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-destructive transition-colors hover:bg-destructive-soft"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                退出登录
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </header>
   )
 }

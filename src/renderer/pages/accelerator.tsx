@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react"
 import type { AcceleratorProxyMode } from "@shared/electron-api"
+import { Check, CheckCircle2, Loader2, Minus, RefreshCw, Shield, XCircle, Zap, ZapOff } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { AnimatedNumber } from "@/components/ui/motion-primitives"
 import { DEFAULT_DOMAINS } from "@/lib/accelerate-domains"
-import {
-  Zap, ZapOff, RefreshCw, CheckCircle2, XCircle,
-  Loader2, Shield, Check, Square
-} from "lucide-react"
+import { cn, staggerStyle } from "@/lib/utils"
 
 interface AccelerateDomain {
   id: string
@@ -38,11 +38,8 @@ const DEFAULT_SAFE_ACCELERATOR_DOMAINS = new Set([
   "help.steampowered.com",
 ])
 
-const getRootItems = (domains: AccelerateDomain[]) =>
-  domains.filter(d => !d.parent_id)
-
-const getChildren = (parentId: string, domains: AccelerateDomain[]) =>
-  domains.filter(d => d.parent_id === parentId)
+const getRootItems = (domains: AccelerateDomain[]) => domains.filter((d) => !d.parent_id)
+const getChildren = (parentId: string, domains: AccelerateDomain[]) => domains.filter((d) => d.parent_id === parentId)
 
 const readSavedCheckedItems = () => {
   try {
@@ -50,7 +47,7 @@ const readSavedCheckedItems = () => {
     const cacheVersion = localStorage.getItem(CHECKED_STORAGE_VERSION_KEY)
     if (!cache || cacheVersion !== CHECKED_STORAGE_VERSION) return null
     const parsed = JSON.parse(cache)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length === 0) return null
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).length === 0) return null
     return parsed as Record<string, boolean>
   } catch {
     return null
@@ -61,7 +58,9 @@ const writeSavedCheckedItems = (checked: Record<string, boolean>) => {
   try {
     localStorage.setItem(CHECKED_STORAGE_KEY, JSON.stringify(checked))
     localStorage.setItem(CHECKED_STORAGE_VERSION_KEY, CHECKED_STORAGE_VERSION)
-  } catch { return }
+  } catch {
+    return
+  }
 }
 
 const buildCheckedItems = (domainList: AccelerateDomain[]) => {
@@ -105,13 +104,10 @@ export function AcceleratorPage() {
       const data = DEFAULT_DOMAINS as AccelerateDomain[]
       const rawSavedChecked = readSavedCheckedItems()
       const shouldResetSavedChecked = rawSavedChecked && isEveryDomainChecked(rawSavedChecked, data)
-      const savedChecked = shouldResetSavedChecked
-        ? buildDefaultCheckedItems(data)
-        : rawSavedChecked
+      const savedChecked = shouldResetSavedChecked ? buildDefaultCheckedItems(data) : rawSavedChecked
       const mergedDomains = data.map((domain) => {
-        const savedEnabled = savedChecked && typeof savedChecked[domain.id] === 'boolean'
-          ? savedChecked[domain.id]
-          : undefined
+        const savedEnabled =
+          savedChecked && typeof savedChecked[domain.id] === "boolean" ? savedChecked[domain.id] : undefined
         return {
           ...domain,
           enabled: savedEnabled ?? DEFAULT_SAFE_ACCELERATOR_DOMAINS.has(domain.match_domain),
@@ -130,7 +126,7 @@ export function AcceleratorPage() {
   }, [])
 
   useEffect(() => {
-    fetchDomains()
+    void fetchDomains()
     const checkStatus = async () => {
       try {
         const has = await window.electronAPI?.acceleratorCheckHosts()
@@ -148,47 +144,58 @@ export function AcceleratorPage() {
         console.error("无法获取加速器状态")
       }
     }
-    checkStatus()
+    void checkStatus()
   }, [fetchDomains])
 
-  const updateCheckedItems = useCallback((next: Record<string, boolean>) => {
-    const nextDomains = domains.map((domain) => ({
-      ...domain,
-      enabled: Boolean(next[domain.id]),
-    }))
-    setDomains(nextDomains)
-    setCheckedItems(next)
-    writeSavedCheckedItems(next)
-    void window.electronAPI?.acceleratorSetDomains(nextDomains)
-  }, [domains])
+  const updateCheckedItems = useCallback(
+    (next: Record<string, boolean>) => {
+      const nextDomains = domains.map((domain) => ({
+        ...domain,
+        enabled: Boolean(next[domain.id]),
+      }))
+      setDomains(nextDomains)
+      setCheckedItems(next)
+      writeSavedCheckedItems(next)
+      void window.electronAPI?.acceleratorSetDomains(nextDomains)
+    },
+    [domains],
+  )
 
   const toggleSelectAll = useCallback(() => {
-    const allChecked = domains.every(d => checkedItems[d.id])
+    const allChecked = domains.every((d) => checkedItems[d.id])
     const next: Record<string, boolean> = {}
-    domains.forEach(d => { next[d.id] = !allChecked })
+    domains.forEach((d) => {
+      next[d.id] = !allChecked
+    })
     updateCheckedItems(next)
   }, [domains, checkedItems, updateCheckedItems])
 
-  const toggleItem = useCallback((item: AccelerateDomain) => {
-    const next = { ...checkedItems }
-    const newVal = !next[item.id]
-    next[item.id] = newVal
+  const toggleItem = useCallback(
+    (item: AccelerateDomain) => {
+      const next = { ...checkedItems }
+      const newVal = !next[item.id]
+      next[item.id] = newVal
 
-    const children = getChildren(item.id, domains)
-    children.forEach(c => { next[c.id] = newVal })
+      const children = getChildren(item.id, domains)
+      children.forEach((c) => {
+        next[c.id] = newVal
+      })
 
-    if (item.parent_id) {
-      const siblings = getChildren(item.parent_id, domains)
-      const allSiblingsChecked = siblings.every(s => s.id === item.id ? newVal : next[s.id])
-      next[item.parent_id] = allSiblingsChecked
-    }
+      if (item.parent_id) {
+        const siblings = getChildren(item.parent_id, domains)
+        const allSiblingsChecked = siblings.every((s) => (s.id === item.id ? newVal : next[s.id]))
+        next[item.parent_id] = allSiblingsChecked
+      }
 
-    updateCheckedItems(next)
-  }, [checkedItems, domains, updateCheckedItems])
+      updateCheckedItems(next)
+    },
+    [checkedItems, domains, updateCheckedItems],
+  )
 
-  const getEnabledDomains = useCallback(() =>
-    domains.filter(d => checkedItems[d.id] && !d.match_domain.includes("/")),
-  [domains, checkedItems])
+  const getEnabledDomains = useCallback(
+    () => domains.filter((d) => checkedItems[d.id] && !d.match_domain.includes("/")),
+    [domains, checkedItems],
+  )
 
   const resolveAll = async () => {
     setResolving(true)
@@ -196,19 +203,19 @@ export function AcceleratorPage() {
       const enabledDomains = getEnabledDomains()
       const result = await window.electronAPI?.acceleratorResolveAll(enabledDomains)
       if (result) {
-        setResolved(prev => ({ ...prev, ...result }))
+        setResolved((prev) => ({ ...prev, ...result }))
         const pingPromises = Object.entries(result).map(async ([domain, ip]) => {
           try {
             const both = await window.electronAPI?.acceleratorPingBoth(domain, ip)
-            setLatencies(prev => ({ ...prev, [domain]: { before: both?.before ?? -1, after: both?.after ?? -1 } }))
+            setLatencies((prev) => ({ ...prev, [domain]: { before: both?.before ?? -1, after: both?.after ?? -1 } }))
           } catch {
-            setLatencies(prev => ({ ...prev, [domain]: { before: -1, after: -1 } }))
+            setLatencies((prev) => ({ ...prev, [domain]: { before: -1, after: -1 } }))
           }
         })
         await Promise.allSettled(pingPromises)
       }
     } catch (e) {
-      setError("测速遇到意外异常: " + (e as Error).message)
+      setError("测速遇到意外异常：" + (e as Error).message)
     } finally {
       setResolving(false)
     }
@@ -230,7 +237,7 @@ export function AcceleratorPage() {
         setRunning(true)
         setHasResidual(true)
         setProxyMode(result.mode || null)
-        if (result.hostsMap) setResolved(prev => ({ ...prev, ...result.hostsMap }))
+        if (result.hostsMap) setResolved((prev) => ({ ...prev, ...result.hostsMap }))
         setNotice(result.warning || null)
       } else {
         setError(result?.error || "启动失败")
@@ -288,225 +295,267 @@ export function AcceleratorPage() {
 
   if (loading) {
     return (
-      <div className="h-full flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-zinc-500" />
+      <div className="flex h-full items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     )
   }
 
   const rootItems = getRootItems(domains)
   const isCleanupMode = hasResidual && !running
-  const proxyModeLabel = proxyMode === "system" ? "系统 PAC 代理" : proxyMode === "hosts" ? "hosts 兜底模式" : null
-  const rootCheckedCount = rootItems.filter(d => checkedItems[d.id]).length
+  const proxyModeLabel =
+    proxyMode === "system" ? "系统 PAC 代理" : proxyMode === "hosts" ? "hosts 兜底模式" : null
+  const rootCheckedCount = rootItems.filter((d) => checkedItems[d.id]).length
   const rootTotal = rootItems.length
+  const resolvedCount = Object.keys(resolved).length
+
+  const renderLatencyBadge = (domainKey: string, ip: string) => {
+    const lat = latencies[domainKey]
+    return (
+      <div className="flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        {lat ? (
+          <div className="tabular mr-1 flex items-center gap-1.5 text-xs">
+            <span className="text-subtle">
+              {lat.before === -1 ? "超时" : `${lat.before}ms`}
+            </span>
+            <span className="text-subtle">→</span>
+            <span
+              className={cn(
+                "font-medium",
+                lat.after === -1
+                  ? "text-destructive"
+                  : (lat.after ?? 999) < 100
+                    ? "text-success"
+                    : "text-warning",
+              )}
+            >
+              {lat.after === -1 ? "超时" : `${lat.after}ms`}
+            </span>
+          </div>
+        ) : null}
+        <span
+          data-selectable="true"
+          className="tabular rounded-lg border border-border bg-surface-well px-2 py-0.5 font-mono text-xs text-muted-foreground"
+        >
+          {ip}
+        </span>
+        <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+      </div>
+    )
+  }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden">
-      <div className={`shrink-0 px-6 py-4 border-b border-zinc-700/30 ${running
-        ? "bg-gradient-to-r from-emerald-950/40 to-zinc-900/80"
-        : "bg-zinc-900/50"
-        }`}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className={`p-2.5 rounded-xl ${running ? "bg-emerald-500/20" : "bg-zinc-700/40"}`}>
-              {running
-                ? <Zap className="w-6 h-6 text-emerald-400" />
-                : <ZapOff className="w-6 h-6 text-zinc-500" />
-              }
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-white">
-                {running ? "Steam 加速中" : "Steam 加速"}
-              </h2>
-              <p className="text-xs text-zinc-400">
-                {running
-                  ? `已加速 ${Object.keys(resolved).length} 个域名`
-                  : "加速 Steam 社区/商店/图片等服务访问"
-                }
-              </p>
-              {running && proxyModeLabel && (
-                <p className="mt-1 text-xs text-emerald-300">
-                  当前模式：{proxyModeLabel}
+    <div className="flex h-full flex-col overflow-y-auto">
+      <div className="space-y-5 p-6">
+        <div
+          className={cn(
+            "surface-panel p-5 transition-colors duration-200",
+            running && "border-success-line",
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div
+                className={cn(
+                  "relative flex h-11 w-11 items-center justify-center rounded-2xl border transition-colors duration-200",
+                  running
+                    ? "border-success-line bg-success-soft text-success"
+                    : "border-border bg-secondary text-muted-foreground",
+                )}
+              >
+                {running ? (
+                  <>
+                    <span className="motion-pulse-ring pointer-events-none absolute inset-0 rounded-2xl border border-success" />
+                    <Zap className="h-5 w-5" />
+                  </>
+                ) : (
+                  <ZapOff className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-semibold text-foreground">
+                    {running ? "Steam 加速运行中" : "Steam 加速"}
+                  </h2>
+                  {running && proxyModeLabel ? (
+                    <span className="motion-pop rounded-full border border-success-line bg-success-soft px-2.5 py-0.5 text-[11px] font-medium text-success">
+                      {proxyModeLabel}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {running ? (
+                    <>
+                      已加速 <AnimatedNumber value={resolvedCount} className="font-semibold text-foreground" /> 个域名节点
+                    </>
+                  ) : (
+                    "本地 SNI 反向代理加速 Steam 社区、商店与静态资源"
+                  )}
                 </p>
-              )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void resolveAll()}
+                disabled={resolving || running || repairing}
+              >
+                <RefreshCw className={cn("h-3.5 w-3.5", resolving && "animate-spin")} />
+                节点测速
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void repairAccelerator()}
+                disabled={starting || repairing}
+              >
+                {repairing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Shield className="h-3.5 w-3.5" />}
+                网络修复
+              </Button>
+              <Button
+                variant={running ? "destructive" : "default"}
+                size="default"
+                className="rounded-xl px-5"
+                onClick={() => void (running || isCleanupMode ? stopAccelerator() : startAccelerator())}
+                disabled={starting || repairing}
+              >
+                {starting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : running || isCleanupMode ? (
+                  <ZapOff className="h-4 w-4" />
+                ) : (
+                  <Zap className="h-4 w-4" />
+                )}
+                {starting ? "处理中..." : running ? "停止加速" : isCleanupMode ? "清理残留" : "一键加速"}
+              </Button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={resolveAll}
-              disabled={resolving || running || repairing}
-              className="px-3 py-2 rounded-lg bg-zinc-700/50 hover:bg-zinc-600/50 disabled:opacity-40 text-xs text-zinc-300 flex items-center gap-1.5 transition-colors"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${resolving ? "animate-spin" : ""}`} />
-              测速
-            </button>
-            <button
-              onClick={repairAccelerator}
-              disabled={starting || repairing}
-              className="px-3 py-2 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 disabled:opacity-40 text-xs text-amber-300 flex items-center gap-1.5 transition-colors"
-            >
-              {repairing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ZapOff className="w-3.5 h-3.5" />}
-              网络修复
-            </button>
-            <button
-              onClick={running || isCleanupMode ? stopAccelerator : startAccelerator}
-              disabled={starting || repairing}
-              className={`px-5 py-2 rounded-lg font-medium text-sm flex items-center gap-2 transition-all ${running
-                ? "bg-red-600/80 hover:bg-red-600 text-white"
-                : isCleanupMode
-                  ? "bg-amber-600 hover:bg-amber-500 text-white"
-                : "bg-emerald-600 hover:bg-emerald-500 text-white"
-                } disabled:opacity-50`}
-            >
-              {starting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : running || isCleanupMode ? (
-                <ZapOff className="w-4 h-4" />
-              ) : (
-                <Zap className="w-4 h-4" />
-              )}
-              {starting ? "处理中..." : running ? "停止加速" : isCleanupMode ? "清理残留" : "一键加速"}
-            </button>
-          </div>
+          {error ? (
+            <div className="motion-toast-in mt-4 flex items-center gap-2 rounded-xl border border-destructive-line bg-destructive-soft px-3.5 py-2.5 text-xs text-destructive">
+              <XCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+
+          {notice ? (
+            <div className="motion-toast-in mt-4 flex items-center gap-2 rounded-xl border border-border bg-secondary px-3.5 py-2.5 text-xs text-muted-foreground">
+              <Shield className="h-3.5 w-3.5 shrink-0 text-foreground" />
+              <span>{notice}</span>
+            </div>
+          ) : null}
+
+          {hasResidual && !running ? (
+            <div className="motion-toast-in mt-4 flex items-center gap-2 rounded-xl border border-warning-line bg-warning-soft px-3.5 py-2.5 text-xs text-warning">
+              <Shield className="h-3.5 w-3.5 shrink-0" />
+              <span>检测到系统残留加速条目，建议点击「清理残留」或「网络修复」恢复默认网络</span>
+            </div>
+          ) : null}
         </div>
 
-        {error && (
-          <div className="mt-3 px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
-            <XCircle className="w-3.5 h-3.5 shrink-0" />
-            {error}
-          </div>
-        )}
-        {notice && (
-          <div className="mt-3 px-3 py-2 rounded-lg bg-zinc-800/60 border border-zinc-700/50 text-zinc-300 text-xs flex items-center gap-2">
-            <Shield className="w-3.5 h-3.5 shrink-0" />
-            {notice}
-          </div>
-        )}
-        {hasResidual && !running && (
-          <div className="mt-3 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs flex items-center gap-2">
-            <Shield className="w-3.5 h-3.5 shrink-0" />
-            检测到残留加速条目，建议点击"清理残留"或"网络修复"恢复系统网络
-          </div>
-        )}
-      </div>
-
-      <div className="flex-1 overflow-y-auto bg-zinc-900/10">
-        <div className="p-4">
-          <div className="flex items-center gap-3 px-3 py-2.5 mb-2 rounded-lg bg-zinc-800/30 cursor-pointer w-fit"
-            onClick={() => { if(!running) toggleSelectAll() }}>
+        <div className="surface-panel p-5">
+          <div className="mb-3 flex items-center justify-between">
             <button
+              type="button"
               disabled={running}
-              className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${rootCheckedCount === rootTotal
-                  ? "bg-blue-500 border-blue-500"
-                  : rootCheckedCount > 0
-                    ? "bg-blue-500 border-blue-500"
-                    : "border-zinc-500 bg-transparent"
-                } disabled:opacity-50`}
+              onClick={toggleSelectAll}
+              className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-secondary px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:border-border-hover hover:bg-raised disabled:pointer-events-none disabled:opacity-50"
             >
-              {rootCheckedCount === rootTotal ? <Check className="w-3.5 h-3.5 text-white" /> :
-               rootCheckedCount > 0 ? <Square className="w-3.5 h-3.5 text-white" /> : null}
+              <span
+                className={cn(
+                  "flex h-4.5 w-4.5 items-center justify-center rounded-md border transition-colors",
+                  rootCheckedCount > 0 ? "border-foreground bg-foreground text-background" : "border-input bg-surface-well",
+                )}
+              >
+                {rootCheckedCount === rootTotal ? (
+                  <Check className="motion-pop h-3 w-3" />
+                ) : rootCheckedCount > 0 ? (
+                  <Minus className="motion-pop h-3 w-3" />
+                ) : null}
+              </span>
+              <span>{rootCheckedCount === rootTotal ? "取消全选" : "全选 Steam 服务"}</span>
             </button>
-            <span className="text-sm font-medium text-zinc-300 select-none">
-              {rootCheckedCount === rootTotal ? "取消全选" : "全选 Steam 服务"}
+            <span className="tabular text-xs text-muted-foreground">
+              已选 {rootCheckedCount} / {rootTotal} 组
             </span>
           </div>
 
-          <div className="space-y-0.5">
-            {rootItems.map(item => {
+          <div className="space-y-1.5">
+            {rootItems.map((item, idx) => {
               const children = getChildren(item.id, domains)
-              const isChecked = checkedItems[item.id]
+              const isChecked = Boolean(checkedItems[item.id])
               const ip = item.forward_ip || resolved[item.match_domain]
               const hasChildren = children.length > 0
 
               return (
-                <div key={item.id}>
-                  <div className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${hasChildren ? "bg-zinc-800/20" : "hover:bg-zinc-800/20"
-                    }`}>
-                    <button
-                      onClick={() => toggleItem(item)}
-                      disabled={running}
-                      className={`w-4.5 h-4.5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${isChecked
-                          ? "bg-blue-500 border-blue-500"
-                          : "border-zinc-500 bg-transparent"
-                        } disabled:opacity-50`}
-                      style={{ width: 18, height: 18 }}
-                    >
-                      {isChecked && <Check className="w-3 h-3 text-white" />}
-                    </button>
-
-                    <div className="flex-1 min-w-0" onClick={() => { if(!hasChildren && !running) toggleItem(item) }}>
-                      <span className={`text-sm cursor-pointer select-none ${hasChildren ? "font-medium text-zinc-200" : "text-zinc-300"}`}>
-                        {item.name}
-                      </span>
-                    </div>
-
-                    {ip && !hasChildren && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        {latencies[item.match_domain] && (
-                          <div className="flex items-center gap-1.5 mr-2">
-                            <span className="text-xs text-red-400">
-                              加速前 {latencies[item.match_domain]!.before === -1 ? '超时' : `${latencies[item.match_domain]!.before}ms`}
-                            </span>
-                            <span className="text-xs text-zinc-700">→</span>
-                            <span className={`text-xs font-medium ${latencies[item.match_domain]!.after === -1 ? 'text-red-400'
-                                : (latencies[item.match_domain]!.after! < 100 ? 'text-emerald-400' : 'text-amber-400')
-                              }`}>
-                              加速后 {latencies[item.match_domain]!.after === -1 ? '超时' : `${latencies[item.match_domain]!.after}ms`}
-                            </span>
-                          </div>
-                        )}
-                        <span className="text-xs font-mono text-zinc-500 bg-zinc-800/50 px-1.5 py-0.5 rounded select-all">
-                          {ip}
-                        </span>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                      </div>
+                <div
+                  key={item.id}
+                  style={staggerStyle(idx)}
+                  className="motion-stagger overflow-hidden rounded-2xl border border-border bg-background/50"
+                >
+                  <div
+                    onClick={() => {
+                      if (!running) toggleItem(item)
+                    }}
+                    className={cn(
+                      "flex items-center gap-3 px-4 py-3 transition-colors",
+                      !running && "cursor-pointer hover:bg-raised/60",
+                      hasChildren && "border-b border-border/60 bg-secondary/40",
                     )}
+                  >
+                    <span
+                      className={cn(
+                        "flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-md border transition-colors",
+                        isChecked ? "border-foreground bg-foreground text-background" : "border-input bg-surface-well",
+                        running && "opacity-50",
+                      )}
+                    >
+                      {isChecked ? <Check className="motion-pop h-3 w-3" /> : null}
+                    </span>
+
+                    <span className={cn("flex-1 text-sm", hasChildren ? "font-medium text-foreground" : "text-foreground/90")}>
+                      {item.name}
+                    </span>
+
+                    {ip && !hasChildren ? renderLatencyBadge(item.match_domain, ip) : null}
                   </div>
 
-                  {hasChildren && children.map(child => {
-                    const childChecked = checkedItems[child.id]
-                    const childIp = child.forward_ip || resolved[child.match_domain]
-                    return (
-                      <div
-                        key={child.id}
-                        className="flex items-center gap-3 pl-10 pr-3 py-2 hover:bg-zinc-800/20 rounded-lg transition-colors cursor-pointer"
-                        onClick={() => { if(!running) toggleItem(child) }}
-                      >
-                        <button
-                          disabled={running}
-                          className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${childChecked
-                              ? "bg-blue-500 border-blue-500"
-                              : "border-zinc-500 bg-transparent"
-                            } disabled:opacity-50`}
-                        >
-                          {childChecked && <Check className="w-2.5 h-2.5 text-white" />}
-                        </button>
-                        <span className="flex-1 text-sm text-zinc-400 select-none">{child.name}</span>
-                        {childIp && (
-                          <div className="flex items-center gap-2 shrink-0" onClick={e => e.stopPropagation()}>
-                            {latencies[child.match_domain] && (
-                              <div className="flex items-center gap-1.5 mr-2">
-                                <span className="text-xs text-red-400">
-                                  加速前 {latencies[child.match_domain]!.before === -1 ? '超时' : `${latencies[child.match_domain]!.before}ms`}
-                                </span>
-                                <span className="text-xs text-zinc-700">→</span>
-                                <span className={`text-xs font-medium ${latencies[child.match_domain]!.after === -1 ? 'text-red-400'
-                                    : (latencies[child.match_domain]!.after! < 100 ? 'text-emerald-400' : 'text-amber-400')
-                                  }`}>
-                                  加速后 {latencies[child.match_domain]!.after === -1 ? '超时' : `${latencies[child.match_domain]!.after}ms`}
-                                </span>
-                              </div>
+                  {hasChildren ? (
+                    <div className="divide-y divide-border/50">
+                      {children.map((child) => {
+                        const childChecked = Boolean(checkedItems[child.id])
+                        const childIp = child.forward_ip || resolved[child.match_domain]
+                        return (
+                          <div
+                            key={child.id}
+                            onClick={() => {
+                              if (!running) toggleItem(child)
+                            }}
+                            className={cn(
+                              "flex items-center gap-3 py-2.5 pr-4 pl-10 transition-colors",
+                              !running && "cursor-pointer hover:bg-raised/50",
                             )}
-                            <span className="text-xs font-mono text-zinc-500 bg-zinc-800/50 px-1.5 py-0.5 rounded select-all">
-                              {childIp}
+                          >
+                            <span
+                              className={cn(
+                                "flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition-colors",
+                                childChecked
+                                  ? "border-foreground bg-foreground text-background"
+                                  : "border-input bg-surface-well",
+                                running && "opacity-50",
+                              )}
+                            >
+                              {childChecked ? <Check className="motion-pop h-2.5 w-2.5" /> : null}
                             </span>
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                            <span className="flex-1 text-xs text-muted-foreground">{child.name}</span>
+                            {childIp ? renderLatencyBadge(child.match_domain, childIp) : null}
                           </div>
-                        )}
-                      </div>
-                    )
-                  })}
+                        )
+                      })}
+                    </div>
+                  ) : null}
                 </div>
               )
             })}

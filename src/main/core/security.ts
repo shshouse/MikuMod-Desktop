@@ -12,12 +12,38 @@ const ALLOWED_HTTP_DOMAINS = new Set([
   'mikumod.com', 'www.mikumod.com',
 ])
 
-function matchesDomainSet(url: string, domainSet: Set<string>, extraCheck?: (host: string) => boolean) {
+const ALLOWED_LOGIN_DOMAINS = new Set([
+  'mikumod.com', 'www.mikumod.com',
+])
+
+const BLOCKED_WRITE_EXTENSIONS = new Set([
+  '.exe', '.dll', '.bat', '.cmd', '.ps1', '.vbs', '.vbe',
+  '.js', '.jse', '.cjs', '.mjs', '.wsf', '.wsh', '.msi',
+  '.msp', '.scr', '.com', '.pif', '.lnk', '.hta', '.reg', '.sys',
+])
+
+function isLocalDevHttpAllowed(parsed: URL) {
+  if (app?.isPackaged) return false
+  const host = parsed.hostname.toLowerCase()
+  return parsed.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1')
+}
+
+function matchesDomainSet(
+  url: string,
+  domainSet: Set<string>,
+  options?: { httpsOnly?: boolean; extraCheck?: (host: string) => boolean },
+) {
   try {
     const parsed = new URL(url)
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
+    if (options?.httpsOnly) {
+      if (parsed.protocol !== 'https:') {
+        return isLocalDevHttpAllowed(parsed)
+      }
+    } else if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false
+    }
     const host = parsed.hostname.toLowerCase()
-    if (extraCheck?.(host)) return true
+    if (options?.extraCheck?.(host)) return true
     for (const domain of domainSet) {
       if (host === domain || host.endsWith('.' + domain)) return true
     }
@@ -29,10 +55,15 @@ export function isAllowedExternalUrl(url: string) {
   return matchesDomainSet(url, ALLOWED_EXTERNAL_DOMAINS)
 }
 
+export function isAllowedLoginUrl(url: string) {
+  return matchesDomainSet(url, ALLOWED_LOGIN_DOMAINS, { httpsOnly: true })
+}
+
 export function isAllowedHttpDomain(url: string) {
-  return matchesDomainSet(url, ALLOWED_HTTP_DOMAINS, (host) =>
-    host.endsWith('.supabase.co') || host.endsWith('.supabase.in')
-  )
+  return matchesDomainSet(url, ALLOWED_HTTP_DOMAINS, {
+    httpsOnly: true,
+    extraCheck: (host) => host.endsWith('.supabase.co') || host.endsWith('.supabase.in'),
+  })
 }
 const authorizedBaseDirs = new Set<string>()
 const authorizedFiles = new Set<string>()
@@ -113,6 +144,9 @@ function saveAuthorizedBaseDirs() {
 export function authorizeBaseDir(dirPath: string) {
   const normalized = normalizeBaseDir(dirPath)
   if (!normalized || isBlockedSystemDir(normalized)) return null
+  const paths = getDesktopPaths()
+  if (normalizeExactFileKey(normalized) === normalizeExactFileKey(paths.appDir)) return null
+  if (isInside(paths.certsDir, normalized)) return null
   authorizedBaseDirs.add(normalized)
   saveAuthorizedBaseDirs()
   return normalized
@@ -142,7 +176,6 @@ export function authorizeFile(filePath: string) {
 function getSafeBaseDirs() {
   const paths = getDesktopPaths()
   return [
-    path.normalize(paths.appDir),
     path.normalize(paths.dataDir),
     path.normalize(paths.modsDir),
     path.normalize(paths.backupsDir),
@@ -174,4 +207,31 @@ export function isPathAllowed(targetPath: string | undefined) {
   if (authorizedFiles.has(normalizeExactFileKey(targetPath))) return true
   const baseDirs = getSafeBaseDirs()
   return baseDirs.some(base => isInside(base, targetPath))
+}
+
+export function isDataFilePathAllowed(targetPath: string | undefined, options?: { forWrite?: boolean }) {
+  if (typeof targetPath !== 'string' || !targetPath.trim()) return false
+  const paths = getDesktopPaths()
+  // 非便携回退时 mods/backups/frameworks 挂在 dataDir 下，通用配置读写 IPC 必须排除这些子树以防覆写框架可执行文件
+  const excludedSubtrees = [
+    paths.certsDir,
+    paths.modsDir,
+    paths.backupsDir,
+    ...(paths.frameworksDir ? [paths.frameworksDir] : []),
+  ]
+  if (excludedSubtrees.some(dir => isInside(dir, targetPath))) return false
+
+  const dataRoots = [path.normalize(paths.dataDir), path.normalize(app.getPath('userData'))]
+  const insideData = dataRoots.some(root => {
+    const normalizedRoot = normalizeExactFileKey(root)
+    const normalizedTarget = normalizeExactFileKey(targetPath)
+    return normalizedTarget !== normalizedRoot && isInside(root, targetPath)
+  })
+  if (!insideData) return false
+
+  if (options?.forWrite) {
+    const ext = path.extname(targetPath).toLowerCase()
+    if (BLOCKED_WRITE_EXTENSIONS.has(ext)) return false
+  }
+  return true
 }

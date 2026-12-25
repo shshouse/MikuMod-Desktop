@@ -1,3 +1,5 @@
+import type { XxmiRuntimeName } from './xxmi'
+
 export interface MultiDownloadSegment {
   start: number
   end: number
@@ -172,18 +174,20 @@ export interface ResetManagedModStateResult {
   error?: string
 }
 
+export interface XxmiMiStatus {
+  runtimeName: XxmiRuntimeName
+  gameName: string
+  installed: boolean
+  modsCount: number
+  modsDir: string | null
+}
+
 export interface XxmiFrameworkInfo {
   installed: boolean
   version: string | null
   launcherExe: string | null
   frameworksDir: string
-  miStatuses: Array<{
-    runtimeName: string
-    gameName: string
-    installed: boolean
-    modsCount: number
-    modsDir: string | null
-  }>
+  miStatuses: XxmiMiStatus[]
 }
 
 export interface ElectronAPI {

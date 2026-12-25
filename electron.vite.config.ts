@@ -52,7 +52,20 @@ export default defineConfig({
     },
   },
   renderer: {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        // @vitejs/plugin-react 在 dev server 下会向 HTML 注入内联 preamble 脚本和本地 HMR WebSocket
+        name: 'mikumod-dev-csp',
+        transformIndexHtml(html, ctx) {
+          if (!ctx.server) return html
+          return html
+            .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+            .replace("connect-src 'self' https: wss:", "connect-src 'self' https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*")
+        },
+      },
+    ],
     root: resolve(__dirname, 'src/renderer'),
     publicDir: resolve(__dirname, 'public'),
     build: {

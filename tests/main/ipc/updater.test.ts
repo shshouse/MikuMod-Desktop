@@ -20,10 +20,10 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => h.handlers.set(channel, handler) },
 }))
 vi.mock('electron-updater', () => ({ default: { autoUpdater: h.autoUpdater } }))
-vi.mock('../../src/main/core/window', () => ({ getMainWindow: () => null }))
-vi.mock('../../src/main/core/paths', () => ({ getDesktopPaths: () => ({ dataDir: '/unused' }) }))
+vi.mock('../../../src/main/core/window', () => ({ getMainWindow: () => null }))
+vi.mock('../../../src/main/core/paths', () => ({ getDesktopPaths: () => ({ dataDir: '/unused' }) }))
 
-import { initAutoUpdater, registerUpdaterIPC } from '../../src/main/ipc/updater'
+import { initAutoUpdater, registerUpdaterIPC } from '../../../src/main/ipc/updater'
 
 describe('正式版全量更新', () => {
   beforeEach(() => {
@@ -39,7 +39,8 @@ describe('正式版全量更新', () => {
     expect(h.autoUpdater.allowDowngrade).toBe(false)
     expect(h.autoUpdater.disableDifferentialDownload).toBe(true)
     expect(h.autoUpdater.autoDownload).toBe(false)
-    const verifyFn = (h.autoUpdater as unknown as { verifyUpdateCodeSignature?: () => Promise<string | null> }).verifyUpdateCodeSignature
+    const verifyFn = (h.autoUpdater as unknown as { verifyUpdateCodeSignature?: () => Promise<string | null> })
+      .verifyUpdateCodeSignature
     expect(typeof verifyFn).toBe('function')
     await expect(verifyFn?.()).resolves.toBeNull()
   })

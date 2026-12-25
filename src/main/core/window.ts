@@ -1,8 +1,9 @@
 import path from 'path'
 import crypto from 'crypto'
+import { pathToFileURL } from 'url'
 import { BrowserWindow, shell } from 'electron'
 import { writeMainLog } from './logger'
-import { isAllowedExternalUrl, isAllowedHttpDomain } from './security'
+import { isAllowedExternalUrl, isAllowedLoginUrl } from './security'
 import { IpcChannels } from '@shared/ipc-channels'
 
 let mainWindow: BrowserWindow | null = null
@@ -73,6 +74,19 @@ function attachWindowDiagnostics(win: BrowserWindow) {
   })
 }
 
+export function isAllowedMainWindowNavigation(targetUrl: string, allowedEntryUrl: string): boolean {
+  try {
+    const target = new URL(targetUrl)
+    const entry = new URL(allowedEntryUrl)
+    if (entry.protocol === 'file:') {
+      return target.protocol === 'file:' && target.pathname.toLowerCase() === entry.pathname.toLowerCase()
+    }
+    return target.origin === entry.origin
+  } catch {
+    return false
+  }
+}
+
 export function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -84,6 +98,7 @@ export function createMainWindow() {
       preload: path.join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
     icon: path.join(__dirname, '../../public/icon/favicon.ico'),
     backgroundColor: '#09090b',
@@ -94,13 +109,15 @@ export function createMainWindow() {
 
   // electron-vite 注入的是 ELECTRON_RENDERER_URL；VITE_DEV_SERVER_URL 兼容旧配置
   const devServerUrl = process.env.ELECTRON_RENDERER_URL || process.env.VITE_DEV_SERVER_URL
+  const indexPath = path.join(__dirname, '../../dist/index.html')
+  const allowedEntryUrl = devServerUrl || pathToFileURL(indexPath).toString()
+
   if (devServerUrl) {
     writeMainLog(`[Window] loading dev server ${devServerUrl}`)
     mainWindow.loadURL(devServerUrl).catch((err) => {
       writeMainLog(`[Window] loadURL failed: ${err?.stack || err?.message || err}`)
     })
   } else {
-    const indexPath = path.join(__dirname, '../../dist/index.html')
     writeMainLog(`[Window] loading ${indexPath}`)
     mainWindow.loadFile(indexPath).catch((err) => {
       writeMainLog(`[Window] loadFile failed: ${err?.stack || err?.message || err}`)
@@ -115,12 +132,24 @@ export function createMainWindow() {
     return { action: 'deny' }
   })
 
+  const blockExternalNavigation = (event: Electron.Event, url: string) => {
+    if (isAllowedMainWindowNavigation(url, allowedEntryUrl)) return
+    event.preventDefault()
+    if (isAllowedExternalUrl(url)) {
+      shell.openExternal(url).catch(() => {})
+    } else {
+      writeMainLog(`[Window] will-navigate blocked: ${redactDeepLinkForLog(url)}`)
+    }
+  }
+  mainWindow.webContents.on('will-navigate', blockExternalNavigation)
+  mainWindow.webContents.on('will-redirect', blockExternalNavigation)
+
   return mainWindow
 }
 
 export function openLoginWindow(loginUrl: string) {
   if (loginWindow && !loginWindow.isDestroyed()) { loginWindow.focus(); return }
-  if (!isAllowedExternalUrl(loginUrl) && !isAllowedHttpDomain(loginUrl)) {
+  if (!isAllowedLoginUrl(loginUrl)) {
     writeMainLog(`[Window] openLoginWindow blocked: ${loginUrl}`)
     return
   }
@@ -139,6 +168,7 @@ export function openLoginWindow(loginUrl: string) {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       partition: 'login-ephemeral',
     },
     backgroundColor: '#09090b',

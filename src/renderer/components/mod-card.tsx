@@ -1,5 +1,6 @@
 import { Download, ExternalLink, Eye, Gamepad2, Loader2, ThumbsUp, User } from "lucide-react"
-import { useState } from "react"
+import { Button } from "@/components/ui/button"
+import { SmoothImage } from "@/components/ui/motion-primitives"
 import { cn } from "@/lib/utils"
 
 export interface ModCardMod {
@@ -24,6 +25,7 @@ interface ModCardProps {
   onInstall?: () => void
   installing?: boolean
   className?: string
+  style?: React.CSSProperties
 }
 
 function formatNumber(num?: number): string {
@@ -33,134 +35,121 @@ function formatNumber(num?: number): string {
   return num.toLocaleString()
 }
 
-export function ModCard({ mod, onDetail, onInstall, installing, className }: ModCardProps) {
-  const [imageError, setImageError] = useState(false)
-
+export function ModCard({ mod, onDetail, onInstall, installing, className, style }: ModCardProps) {
   const gameName = mod.game?.name || "未知游戏"
   const thumbnailUrl = mod.media?.thumbnail_url
   const categoryName = mod.category?.name
   const likeCount = mod.like_count || 0
 
   return (
-    <div
+    <article
+      style={style}
       className={cn(
-        "group bg-card border border-border rounded-xl overflow-hidden transition-colors duration-200 hover:border-foreground/30 h-full flex flex-col",
+        "surface-card-interactive group flex h-full flex-col overflow-hidden rounded-2xl",
         className,
       )}
     >
-      {/* Cover */}
-      <button type="button" onClick={onDetail} className="relative block w-full text-left cursor-pointer">
-        <div className="relative aspect-video overflow-hidden bg-muted">
-          {thumbnailUrl && !imageError ? (
-            <img
-              src={thumbnailUrl}
-              alt={mod.title}
-              className="w-full h-full object-contain transition-opacity duration-200 group-hover:opacity-95"
-              onError={() => setImageError(true)}
-            />
-          ) : (
-            <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-              <Gamepad2 className="w-8 h-8 opacity-30" />
-            </div>
-          )}
-
-          {/* Stats overlay */}
-          <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-2 bg-gradient-to-t from-black/70 via-black/20 to-transparent">
-            <div className="flex items-center gap-2 text-xs font-medium text-white">
+      <button type="button" onClick={onDetail} className="relative block w-full cursor-pointer text-left">
+        <div className="relative aspect-video overflow-hidden bg-surface-well">
+          <SmoothImage
+            src={thumbnailUrl || undefined}
+            alt={mod.title}
+            className="h-full w-full object-cover transition-transform duration-350 ease-(--ease-spring) group-hover:scale-[1.035]"
+            fallback={
+              <div className="absolute inset-0 flex items-center justify-center text-subtle">
+                <Gamepad2 className="h-7 w-7 opacity-40" />
+              </div>
+            }
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-2.5">
+            <div className="tabular flex items-center gap-2.5 text-xs font-medium text-white/90">
               <span className="flex items-center gap-1 whitespace-nowrap">
-                <Eye className="w-3.5 h-3.5" />
+                <Eye className="h-3.5 w-3.5 opacity-80" />
                 {formatNumber(mod.view_count)}
               </span>
               <span className="flex items-center gap-1 whitespace-nowrap">
-                <Download className="w-3.5 h-3.5" />
+                <Download className="h-3.5 w-3.5 opacity-80" />
                 {formatNumber(mod.download_count)}
               </span>
-              {likeCount > 0 && (
+              {likeCount > 0 ? (
                 <span className="flex items-center gap-1 whitespace-nowrap">
-                  <ThumbsUp className="w-3.5 h-3.5" />
+                  <ThumbsUp className="h-3.5 w-3.5 opacity-80" />
                   {formatNumber(likeCount)}
                 </span>
-              )}
+              ) : null}
             </div>
-            <span className="px-2 py-0.5 bg-black/60 backdrop-blur-sm rounded text-xs font-medium text-white shrink-0">
+            <span className="max-w-[8rem] shrink-0 truncate rounded-full border border-white/12 bg-black/65 px-2.5 py-0.5 text-[11px] font-medium text-white/90">
               {gameName}
             </span>
           </div>
         </div>
       </button>
 
-      {/* Content */}
-      <div className="p-4 flex flex-1 flex-col">
-        {/* Title */}
-        <button type="button" onClick={onDetail} className="text-left cursor-pointer">
-          <h3 className="text-foreground font-semibold text-base mb-2 line-clamp-1 min-h-6 group-hover:underline underline-offset-4 decoration-foreground/40">
+      <div className="flex flex-1 flex-col p-4">
+        <button type="button" onClick={onDetail} className="cursor-pointer text-left">
+          <h3 className="mb-2 line-clamp-1 min-h-5 text-base font-semibold text-foreground transition-colors duration-150 group-hover:text-white">
             {mod.title}
           </h3>
         </button>
 
-        {/* Author */}
-        <div className="flex items-center gap-2 mb-3 min-h-5">
-          {mod.author?.avatar_url ? (
-            <img
-              src={mod.author.avatar_url}
-              alt=""
-              className="w-4 h-4 rounded-full object-cover"
-            />
-          ) : (
-            <User className="w-4 h-4 text-muted-foreground" />
-          )}
-          {mod.source_info?.source_type === 'repost' && (
-            <span className="text-xs text-muted-foreground/60">上传者</span>
-          )}
-          <span className="text-sm text-muted-foreground">
-            {mod.author?.username || "匿名"}
-          </span>
-          {mod.source_info?.source_type === 'repost' && mod.source_info?.source_url && (
+        <div className="mb-3.5 flex min-h-5 items-center gap-2">
+          <div className="flex h-4.5 w-4.5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary">
+            {mod.author?.avatar_url ? (
+              <SmoothImage src={mod.author.avatar_url} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <User className="h-3 w-3 text-muted-foreground" />
+            )}
+          </div>
+          {mod.source_info?.source_type === "repost" ? (
+            <span className="text-xs text-subtle">上传者</span>
+          ) : null}
+          <span className="truncate text-xs text-muted-foreground">{mod.author?.username || "匿名"}</span>
+          {mod.source_info?.source_type === "repost" && mod.source_info?.source_url ? (
             <span
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.open(mod.source_info!.source_url!, '_blank', 'noopener,noreferrer') }}
-              className="inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                window.open(mod.source_info!.source_url!, "_blank", "noopener,noreferrer")
+              }}
+              className="ml-auto inline-flex cursor-pointer items-center gap-0.5 text-xs text-subtle transition-colors hover:text-brand"
               title="转载自外部站点"
             >
-              <ExternalLink className="w-3 h-3" />
+              <ExternalLink className="h-3 w-3" />
               转载
             </span>
-          )}
+          ) : null}
         </div>
 
-        {/* Install button (flex-grow spacer pushes bottom section down) */}
-        {onInstall && (
+        {onInstall ? (
           <div className="mb-3">
-            <button
+            <Button
               type="button"
-              onClick={(e) => { e.stopPropagation(); onInstall() }}
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation()
+                onInstall()
+              }}
               disabled={installing}
-              className="inline-flex items-center justify-center gap-1.5 w-full h-8 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
+              className="w-full rounded-xl"
             >
-              {installing ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
+              {installing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
               一键安装
-            </button>
+            </Button>
           </div>
-        )}
+        ) : null}
 
-        {/* Bottom: game + category (same as Web端) */}
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground border-t border-border pt-3 mt-auto">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-muted text-muted-foreground text-xs rounded-full truncate max-w-[7rem]">
-              <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
-              {gameName}
-            </span>
-          </div>
-          {categoryName && (
-            <span className="px-2 py-0.5 bg-muted text-muted-foreground text-xs rounded-full shrink-0 max-w-[7rem] truncate">
+        <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+          <span className="inline-flex max-w-[8rem] items-center gap-1.5 truncate rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs text-muted-foreground">
+            <Gamepad2 className="h-3 w-3 shrink-0" />
+            <span className="truncate">{gameName}</span>
+          </span>
+          {categoryName ? (
+            <span className="max-w-[7rem] shrink-0 truncate rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs text-muted-foreground">
               {categoryName}
             </span>
-          )}
+          ) : null}
         </div>
       </div>
-    </div>
+    </article>
   )
 }

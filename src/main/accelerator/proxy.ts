@@ -12,7 +12,7 @@ import {
 } from './constants'
 import { acceleratorState, type ForgeCert } from './state'
 import { generateDomainCert, waitForLocalProxyHealth } from './cert'
-import { normalizeDomain } from './domains'
+import { isSupportedAcceleratorHost, normalizeDomain } from './domains'
 import { forwardRequest, isAcceleratedDomain, resolveAcceleratedDomainIP } from './forward'
 
 // --- 通用关闭 ---
@@ -94,7 +94,17 @@ function createProxyServer() {
     key: defaultCert.key,
     cert: defaultCert.certChain,
     SNICallback: (servername, cb) => {
-      const certDomain = normalizeDomain(servername) || 'localhost'
+      const trimmed = String(servername || '').trim().toLowerCase()
+      if (!trimmed || trimmed === 'localhost') {
+        const cert = generateDomainCert('localhost')
+        cb(null, tls.createSecureContext({ key: cert.key, cert: cert.certChain }))
+        return
+      }
+      const certDomain = normalizeDomain(trimmed)
+      if (!certDomain || !isSupportedAcceleratorHost(certDomain)) {
+        cb(new Error(`Unsupported accelerator SNI: ${trimmed}`))
+        return
+      }
       const cert = generateDomainCert(certDomain)
       const ctx = tls.createSecureContext({ key: cert.key, cert: cert.certChain })
       cb(null, ctx)

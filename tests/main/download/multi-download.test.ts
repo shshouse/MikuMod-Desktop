@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import type { DownloadErrorCode, DownloadResumeData } from '../../src/shared/electron-api'
+import type { DownloadErrorCode, DownloadResumeData } from '@shared/electron-api'
 
 type MockResponder = (
   method: string,
@@ -47,7 +47,6 @@ function createMockRequest(
       queueMicrotask(() => {
         if (destroyed) return
         if (spec.body && spec.body.length > 0 && method !== 'HEAD') {
-          // 拆成多块流式推送，验证分块 pwrite 累加逻辑
           const mid = Math.floor(spec.body.length / 2)
           if (mid > 0) res.write(spec.body.subarray(0, mid))
           res.end(spec.body.subarray(mid))
@@ -89,7 +88,7 @@ vi.mock('http', () => {
   return { default: mocked, ...mocked }
 })
 
-import { MultiDownload, parseContentRangeHeader } from '../../src/main/download/multi-download'
+import { MultiDownload, parseContentRangeHeader } from '../../../src/main/download/multi-download'
 
 describe('MultiDownload 分段下载、回退与哈希校验', () => {
   let tempDir = ''

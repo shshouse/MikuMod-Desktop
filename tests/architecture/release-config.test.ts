@@ -55,11 +55,13 @@ describe('桌面正式版构建配置', () => {
   })
 
   it('使用不带通道的统一更新根目录', () => {
-    expect(config.build.publish).toEqual([{
-      provider: 'generic',
-      url: 'https://cdn.mikumod.com/desktop',
-      useMultipleRangeRequest: false,
-    }])
+    expect(config.build.publish).toEqual([
+      {
+        provider: 'generic',
+        url: 'https://cdn.mikumod.com/desktop',
+        useMultipleRangeRequest: false,
+      },
+    ])
   })
 
   it('每个操作系统只构建一个固定架构的更新包', () => {

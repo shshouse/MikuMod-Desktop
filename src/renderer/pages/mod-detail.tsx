@@ -1,4 +1,6 @@
-import { getErrorMessage } from "@/lib/error"
+import { XXMI_MOD_NUMBER } from "@shared/xxmi"
+import { formatDistanceToNow } from "date-fns"
+import { zhCN } from "date-fns/locale"
 import {
   ArrowLeft,
   Calendar,
@@ -15,18 +17,23 @@ import {
   User,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { formatDistanceToNow } from "date-fns"
-import { zhCN } from "date-fns/locale"
 import { Button } from "@/components/ui/button"
+import {
+  AnimatedNumber,
+  SlidingUnderlineTabs,
+  SmoothImage,
+  type SegmentedOption,
+} from "@/components/ui/motion-primitives"
+import { useDownloadStore, XXMI_GAME_ID } from "@/download/download-store"
+import { queueOneClickInstall, queueXxmiInstall, showOneClickInstallError } from "@/download/mod-install"
 import { fetchModDetail, submitModReview } from "@/lib/api"
 import type { ModDetailResponse, ModReviewSummary, ModVersionSummary } from "@/lib/api"
-import { queueOneClickInstall, queueXxmiInstall, showOneClickInstallError } from "@/download/mod-install"
 import { useDesktopAuth } from "@/lib/auth"
-import { cn } from "@/lib/utils"
-import { useDownloadStore, XXMI_GAME_ID } from "@/download/download-store"
+import { getErrorMessage } from "@/lib/error"
+import { showToast } from "@/lib/toast"
+import { cn, staggerStyle } from "@/lib/utils"
 
 const MOD_PRESELECT_VERSION_KEY = "mikumod_mod_preselect_version"
-const XXMI_MOD_NUMBER = "9"
 
 type ActiveTab = "description" | "versions" | "dependencies" | "reviews"
 
@@ -39,8 +46,7 @@ interface ModDetailPageProps {
   onNavigateToSettings?: () => void
 }
 
-function formatNumber(num?: number | null): string {
-  if (num == null) return "0"
+function formatCompact(num: number): string {
   if (num >= 10000) return `${(num / 10000).toFixed(1)}w`
   if (num >= 1000) return `${(num / 1000).toFixed(1)}k`
   return num.toLocaleString()
@@ -54,7 +60,14 @@ function formatDate(value: string) {
   })
 }
 
-export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, onBack, onNavigateToSettings }: ModDetailPageProps) {
+export function ModDetailPage({
+  modNumber,
+  localPaths,
+  onSetPath,
+  onNavigate,
+  onBack,
+  onNavigateToSettings,
+}: ModDetailPageProps) {
   const [data, setData] = useState<ModDetailResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState("")
@@ -73,7 +86,7 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
 
   const downloadTasks = useDownloadStore.useStore()
 
-  const isXxmi = modNumber == XXMI_MOD_NUMBER
+  const isXxmi = String(modNumber) === XXMI_MOD_NUMBER
 
   useEffect(() => {
     let isActive = true
@@ -116,8 +129,8 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
 
   useEffect(() => {
     if (!mod) return
-    const targetGameId = isXxmi ? XXMI_GAME_ID : (mod.game?.id || mod.game_id)
-    const targetGameName = isXxmi ? "XXMI" : (mod.game?.name || "未知游戏")
+    const targetGameId = isXxmi ? XXMI_GAME_ID : mod.game?.id || mod.game_id
+    const targetGameName = isXxmi ? "XXMI" : mod.game?.name || "未知游戏"
     if (!targetGameId) return
     let active = true
     void (async () => {
@@ -125,17 +138,18 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
         const managed = await window.electronAPI.listManagedMods({ gameId: targetGameId, gameName: targetGameName })
         const local = managed.find((m) => m.platformModId === mod.id)
         if (active) setInstalled(local?.installed ?? false)
-      } catch { /* ignore */ }
+      } catch {}
     })()
-    return () => { active = false }
+    return () => {
+      active = false
+    }
   }, [mod, isXxmi, taskInstalled])
 
   const screenshots = useMemo(() => {
     if (!mod) return []
-    return Array.from(new Set([
-      mod.media?.thumbnail_url,
-      ...(mod.media?.image_urls || []),
-    ].filter((url): url is string => !!url)))
+    return Array.from(
+      new Set([mod.media?.thumbnail_url, ...(mod.media?.image_urls || [])].filter((url): url is string => !!url)),
+    )
   }, [mod])
 
   const displayedVersions = showAllVersions ? versions : versions.slice(0, 3)
@@ -150,7 +164,7 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
         await queueOneClickInstall({
           detail: data,
           selectedVersionId,
-          resolveGamePath: async (gameId) => localPaths[gameId] || await onSetPath(gameId),
+          resolveGamePath: async (gameId) => localPaths[gameId] || (await onSetPath(gameId)),
         })
       }
     } catch (err) {
@@ -176,7 +190,7 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
       if (result.ok) {
         setInstalled(false)
       }
-    } catch { /* ignore */ } finally {
+    } catch {} finally {
       setUninstalling(false)
     }
   }
@@ -189,24 +203,25 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
       const refreshed = await fetchModDetail(modNumber)
       if (refreshed) setData(refreshed)
       setReviewContent("")
+      showToast({ message: "评论已发布", type: "success" })
     } catch (submitError) {
-      alert(`评测提交失败: ${getErrorMessage(submitError)}`)
+      showToast({ message: `评论提交失败：${getErrorMessage(submitError)}`, type: "error" })
     } finally {
       setReviewSubmitting(false)
     }
   }
 
-  const tabs: Array<{ key: ActiveTab; label: string; icon: typeof FileText; count?: number }> = [
-    { key: "description", label: "描述", icon: FileText },
-    { key: "versions", label: "版本", icon: GitBranch, count: versions.length },
-    { key: "dependencies", label: "前置", icon: Package, count: dependencies.length },
-    { key: "reviews", label: "评论", icon: MessageSquare, count: reviews.length },
+  const tabOptions: readonly SegmentedOption<ActiveTab>[] = [
+    { value: "description", label: "详情描述", icon: FileText },
+    { value: "versions", label: "版本历史", icon: GitBranch, count: versions.length },
+    { value: "dependencies", label: "前置依赖", icon: Package, count: dependencies.length },
+    { value: "reviews", label: "社区评论", icon: MessageSquare, count: reviews.length },
   ]
 
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
-        <Loader2 className="w-8 h-8 animate-spin" />
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
+        <Loader2 className="h-6 w-6 animate-spin" />
         <p className="text-sm">正在加载模组详情...</p>
       </div>
     )
@@ -214,11 +229,13 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
 
   if (error || !mod) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-4">
-        <Package className="w-12 h-12 text-muted-foreground/20" />
-        <p className="text-sm">{error || "模组不存在"}</p>
+      <div className="flex h-full flex-col items-center justify-center gap-4 text-muted-foreground">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-card">
+          <Package className="h-5 w-5 text-subtle" />
+        </div>
+        <p className="text-sm text-foreground">{error || "模组不存在"}</p>
         <Button variant="outline" size="sm" onClick={onBack}>
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="h-4 w-4" />
           返回
         </Button>
       </div>
@@ -227,12 +244,10 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
 
   return (
     <div className="flex h-full overflow-hidden">
-      {/* Left: Gallery + Tabs */}
       <div className="min-w-0 flex-1 overflow-y-auto">
-        {/* Gallery */}
         <div className="p-6 pb-0">
-          <div className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="aspect-video bg-muted relative overflow-hidden">
+          <div className="surface-panel overflow-hidden">
+            <div className="relative aspect-video overflow-hidden bg-surface-well">
               {screenshots.length > 0 ? (
                 screenshots.map((url, idx) => (
                   <img
@@ -240,390 +255,371 @@ export function ModDetailPage({ modNumber, localPaths, onSetPath, onNavigate, on
                     src={url}
                     alt={mod.title}
                     className={cn(
-                      "absolute inset-0 w-full h-full object-contain transition-opacity duration-700",
-                      idx === currentImageIndex ? "opacity-100" : "opacity-0",
+                      "absolute inset-0 h-full w-full object-contain transition-[opacity,transform] duration-350 ease-(--ease-out)",
+                      idx === currentImageIndex
+                        ? "opacity-100 scale-100"
+                        : "pointer-events-none opacity-0 scale-[1.015]",
                     )}
                   />
                 ))
               ) : (
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <Package className="w-12 h-12 text-muted-foreground" />
+                  <Package className="h-10 w-10 text-subtle" />
                 </div>
               )}
             </div>
 
-            {screenshots.length > 1 && (
-              <div className="flex gap-2 overflow-x-auto border-t border-border p-3">
+            {screenshots.length > 1 ? (
+              <div className="flex gap-2.5 overflow-x-auto border-t border-border p-3">
                 {screenshots.map((url, i) => (
                   <button
                     key={i}
+                    type="button"
                     onClick={() => setCurrentImageIndex(i)}
                     className={cn(
-                      "relative h-14 w-20 shrink-0 rounded-lg border-2 overflow-hidden transition-all",
+                      "relative h-14 w-22 shrink-0 cursor-pointer overflow-hidden rounded-xl border transition-[transform,opacity,border-color] duration-150 ease-(--ease-spring) active:scale-95",
                       i === currentImageIndex
-                        ? "border-blue-500 ring-2 ring-blue-500/30"
-                        : "border-transparent opacity-70 hover:opacity-100",
+                        ? "border-foreground opacity-100"
+                        : "border-border opacity-60 hover:border-border-hover hover:opacity-100",
                     )}
                   >
-                    <img src={url} alt="" className="w-full h-full object-cover" />
+                    <SmoothImage src={url} alt="" className="h-full w-full object-cover" />
                   </button>
                 ))}
               </div>
-            )}
+            ) : null}
           </div>
         </div>
 
-        {/* Tabs + Content */}
         <div className="px-6 py-5">
-          <div className="border-b border-border mb-5">
-            <div className="flex gap-1 overflow-x-auto">
-              {tabs.map((tab) => {
-                const Icon = tab.icon
-                return (
-                  <button
-                    key={tab.key}
-                    onClick={() => setActiveTab(tab.key)}
-                    className={cn(
-                      "flex shrink-0 items-center gap-1.5 whitespace-nowrap px-4 py-3 text-sm border-b-2 -mb-px transition-colors",
-                      activeTab === tab.key
-                        ? "border-blue-500 text-blue-400"
-                        : "border-transparent text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    {tab.label}
-                    {tab.count !== undefined && (
-                      <span className="text-xs">({" "}{tab.count})</span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          <SlidingUnderlineTabs
+            options={tabOptions}
+            value={activeTab}
+            onValueChange={setActiveTab}
+            className="mb-5"
+          />
 
-          <div className="rounded-xl border border-border bg-card p-6">
-            {activeTab === "description" && (
+          <div key={activeTab} className="surface-panel motion-page p-6">
+            {activeTab === "description" ? (
               <div className="max-w-none">
                 {mod.description ? (
-                  <div className="whitespace-pre-wrap text-sm text-foreground/80 leading-relaxed">
-                    {mod.description}
-                  </div>
+                  <div className="text-sm leading-7 whitespace-pre-wrap text-foreground/90">{mod.description}</div>
                 ) : (
-                  <p className="text-sm text-muted-foreground text-center py-8">暂无详细描述</p>
+                  <p className="py-10 text-center text-sm text-muted-foreground">暂无详细描述</p>
                 )}
               </div>
-            )}
+            ) : null}
 
-            {activeTab === "versions" && (
+            {activeTab === "versions" ? (
               <div className="space-y-3">
                 {versions.length > 0 ? (
                   <>
-                    {displayedVersions.map((version, idx) => (
-                      <div
-                        key={version.id}
-                        className={cn(
-                          "p-4 rounded-lg border transition-colors",
-                          version.id === selectedVersionId
-                            ? "border-blue-500 bg-blue-500/5"
-                            : "border-border hover:border-blue-500/30",
-                        )}
-                      >
-                        <div className="flex items-start justify-between mb-2">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-sm text-foreground">
-                              v{version.version}
-                            </span>
-                            {idx === 0 && (
-                              <span className="px-1.5 py-0.5 bg-green-500/20 text-green-400 text-xs rounded-full">
-                                最新
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-xs text-muted-foreground flex items-center gap-1">
-                            <Calendar className="w-3.5 h-3.5" />
-                            {formatDate(version.created_at)}
-                          </span>
-                        </div>
-
-                        {version.changelog && (
-                          <p className="text-xs text-muted-foreground mb-3 whitespace-pre-wrap">
-                            {version.changelog}
-                          </p>
-                        )}
-
-                        <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                          {version.file_size && (
-                            <span>大小: {(version.file_size / (1024 * 1024)).toFixed(2)} MB</span>
+                    {displayedVersions.map((version, idx) => {
+                      const selected = version.id === selectedVersionId
+                      return (
+                        <div
+                          key={version.id}
+                          style={staggerStyle(idx)}
+                          onClick={() => setSelectedVersionId(version.id)}
+                          className={cn(
+                            "surface-card-interactive motion-stagger cursor-pointer rounded-2xl p-4",
+                            selected ? "border-foreground/50 bg-elevated" : "bg-background/60",
                           )}
-                        </div>
-                      </div>
-                    ))}
+                        >
+                          <div className="mb-2 flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="tabular text-sm font-semibold text-foreground">v{version.version}</span>
+                              {idx === 0 ? (
+                                <span className="rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success">
+                                  最新
+                                </span>
+                              ) : null}
+                              {selected ? (
+                                <span className="rounded-full border border-border-hover bg-raised px-2 py-0.5 text-[11px] text-foreground">
+                                  已选定
+                                </span>
+                              ) : null}
+                            </div>
+                            <span className="tabular flex items-center gap-1 text-xs text-subtle">
+                              <Calendar className="h-3.5 w-3.5" />
+                              {formatDate(version.created_at)}
+                            </span>
+                          </div>
 
-                    {versions.length > 3 && (
-                      <button
-                        onClick={() => setShowAllVersions(!showAllVersions)}
-                        className="w-full py-2 text-blue-400 text-sm flex items-center justify-center gap-1 hover:text-blue-300"
-                      >
-                        {showAllVersions ? "收起" : `查看全部 ${versions.length} 个版本`}
-                      </button>
-                    )}
+                          {version.changelog ? (
+                            <p className="mb-3 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                              {version.changelog}
+                            </p>
+                          ) : null}
+
+                          {version.file_size ? (
+                            <div className="tabular text-xs text-subtle">
+                              包体大小 {(version.file_size / (1024 * 1024)).toFixed(2)} MB
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+
+                    {versions.length > 3 ? (
+                      <div className="pt-2 text-center">
+                        <Button variant="ghost" size="sm" onClick={() => setShowAllVersions(!showAllVersions)}>
+                          {showAllVersions ? "收起版本列表" : `查看全部 ${versions.length} 个版本`}
+                        </Button>
+                      </div>
+                    ) : null}
                   </>
                 ) : (
-                  <p className="text-sm text-muted-foreground text-center py-8">暂无版本</p>
+                  <p className="py-10 text-center text-sm text-muted-foreground">暂无版本记录</p>
                 )}
               </div>
-            )}
+            ) : null}
 
-            {activeTab === "dependencies" && (
-              <div className="space-y-3">
+            {activeTab === "dependencies" ? (
+              <div className="space-y-2.5">
                 {dependencies.length > 0 ? (
-                  dependencies.map((dep) => (
+                  dependencies.map((dep, idx) => (
                     <div
                       key={dep.mod_id}
-                      className="flex items-center gap-4 p-3 rounded-lg border border-border hover:border-blue-500/30 transition-colors"
+                      style={staggerStyle(idx)}
+                      onClick={() => dep.mod_number && onNavigate(`mod:${dep.mod_number}`)}
+                      className="surface-card-interactive motion-stagger flex cursor-pointer items-center gap-4 rounded-2xl bg-background/60 p-3.5"
                     >
-                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-muted flex-shrink-0 flex items-center justify-center">
-                        {dep.thumbnail_url ? (
-                          <img src={dep.thumbnail_url} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <Package className="w-5 h-5 text-muted-foreground" />
-                        )}
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">
+                        <SmoothImage
+                          src={dep.thumbnail_url || undefined}
+                          alt=""
+                          className="h-full w-full object-cover"
+                          fallback={<Package className="h-5 w-5 text-subtle" />}
+                        />
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <button
-                          className="text-sm font-medium text-foreground hover:text-blue-400 text-left"
-                          onClick={() => dep.mod_number && onNavigate(`mod:${dep.mod_number}`)}
-                        >
-                          {dep.title || "未知模组"}
-                        </button>
-                        {dep.version_constraint && (
-                          <div className="text-xs text-muted-foreground">版本: {dep.version_constraint}</div>
-                        )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-foreground">
+                          {dep.title || "未知前置模组"}
+                        </div>
+                        {dep.version_constraint ? (
+                          <div className="tabular mt-0.5 text-xs text-muted-foreground">
+                            版本要求 {dep.version_constraint}
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   ))
                 ) : (
-                  <p className="text-sm text-muted-foreground text-center py-8">此模组没有前置依赖</p>
+                  <p className="py-10 text-center text-sm text-muted-foreground">该模组无需额外前置依赖</p>
                 )}
               </div>
-            )}
+            ) : null}
 
-            {activeTab === "reviews" && (
+            {activeTab === "reviews" ? (
               <div className="space-y-4">
                 {currentUser ? (
-                  <div className="p-4 rounded-lg border border-border bg-muted/30">
-                    <div className="text-sm font-medium text-foreground mb-2">发表评论</div>
+                  <div className="rounded-2xl border border-border bg-background/50 p-4">
+                    <div className="mb-2.5 text-xs font-medium text-muted-foreground">发表评论</div>
                     <textarea
                       value={reviewContent}
                       onChange={(e) => setReviewContent(e.target.value)}
-                      placeholder="分享你对这个模组的看法..."
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm resize-none focus:outline-none focus:ring-1 focus:ring-ring"
+                      placeholder="分享使用体验或安装反馈..."
+                      className="surface-well w-full resize-none px-3.5 py-2.5 text-sm text-foreground placeholder:text-subtle focus:border-border-hover focus:outline-none"
                       rows={3}
                     />
-                    <div className="flex justify-end mt-2">
+                    <div className="mt-3 flex justify-end">
                       <Button
                         size="sm"
-                        onClick={handleSubmitReview}
+                        onClick={() => void handleSubmitReview()}
                         disabled={reviewSubmitting || !reviewContent.trim()}
                       >
-                        {reviewSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquare className="w-4 h-4" />}
-                        发布
+                        {reviewSubmitting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <MessageSquare className="h-4 w-4" />
+                        )}
+                        发布评论
                       </Button>
                     </div>
                   </div>
                 ) : (
-                  <div className="p-4 rounded-lg border border-border bg-muted/30 text-center text-muted-foreground text-sm">
-                    登录后可发表评论
+                  <div className="rounded-2xl border border-border bg-background/50 p-4 text-center text-xs text-muted-foreground">
+                    登录后即可参与模组讨论
                   </div>
                 )}
 
                 {reviews.length > 0 ? (
-                  reviews.map((review) => (
-                    <div key={review.id} className="p-4 rounded-lg border border-border">
+                  reviews.map((review, idx) => (
+                    <div
+                      key={review.id}
+                      style={staggerStyle(idx)}
+                      className="motion-stagger rounded-2xl border border-border bg-background/50 p-4"
+                    >
                       <div className="flex items-start gap-3">
-                        <div className="w-9 h-9 rounded-full overflow-hidden bg-muted flex-shrink-0 flex items-center justify-center">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
                           {review.user?.avatar_url ? (
-                            <img src={review.user.avatar_url} alt="" className="w-full h-full object-cover" />
+                            <SmoothImage src={review.user.avatar_url} alt="" className="h-full w-full object-cover" />
                           ) : (
-                            <User className="w-4 h-4 text-muted-foreground" />
+                            <User className="h-4 w-4 text-muted-foreground" />
                           )}
                         </div>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-1 flex items-center gap-2">
                             <button
-                              className="text-sm font-medium text-foreground hover:underline"
+                              type="button"
+                              className="cursor-pointer text-sm font-medium text-foreground hover:underline"
                               onClick={() => review.user?.user_number && onNavigate(`user:${review.user.user_number}`)}
                             >
                               {review.user?.username || "匿名用户"}
                             </button>
-                            <span className="text-xs text-muted-foreground">
+                            <span className="text-xs text-subtle">
                               {formatDistanceToNow(new Date(review.created_at), { locale: zhCN, addSuffix: true })}
                             </span>
                           </div>
-                          <p className="text-sm text-foreground/80 whitespace-pre-wrap">{review.content}</p>
+                          <p className="text-sm leading-relaxed whitespace-pre-wrap text-foreground/85">
+                            {review.content}
+                          </p>
                         </div>
                       </div>
                     </div>
                   ))
                 ) : (
-                  <p className="text-sm text-muted-foreground text-center py-8">还没有评论，来说两句吧</p>
+                  <p className="py-10 text-center text-sm text-muted-foreground">暂无评论</p>
                 )}
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
 
-      {/* Right: Info sidebar card (matches Web端 design) */}
-      <aside className="w-72 shrink-0 overflow-y-auto p-5 flex justify-center">
-        <div className="w-full max-w-64">
-          <div className="bg-card border border-border rounded-xl p-5 space-y-5">
-            {/* Title */}
-            <h1 className="text-xl font-bold text-foreground">{mod.title}</h1>
-
-            {/* Game chip */}
-            <button
-              className="inline-flex items-center gap-2 px-3 py-1.5 bg-muted rounded-lg text-xs text-foreground hover:text-blue-400 transition-colors"
-              onClick={() => {
-                const gid = mod.game?.id || mod.game_id
-                if (gid) onNavigate(`game:${gid}`)
-              }}
-            >
-              <span className="text-xs font-medium text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded">
+      <aside className="flex w-80 shrink-0 justify-center overflow-y-auto p-6 pl-0">
+        <div className="w-full">
+          <div className="surface-panel space-y-5 p-5">
+            <div>
+              <button
+                type="button"
+                className="mb-2.5 inline-flex cursor-pointer items-center rounded-full border border-border bg-secondary px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-border-hover hover:text-foreground"
+                onClick={() => {
+                  const gid = mod.game?.id || mod.game_id
+                  if (gid) onNavigate(`game:${gid}`)
+                }}
+              >
                 {mod.game?.name || "未知游戏"}
-              </span>
-            </button>
+              </button>
+              <h1 className="text-lg font-semibold leading-snug text-foreground">{mod.title}</h1>
+            </div>
 
-            {/* Stats grid (3-col, matches Web端) */}
-            <div className="grid grid-cols-3 gap-4 py-4 border-y border-border">
+            <div className="grid grid-cols-3 gap-2 border-y border-border py-4">
               <div className="text-center">
-                <div className="flex items-center justify-center gap-1 text-base font-bold text-foreground">
-                  <Download className="w-4 h-4 text-blue-400" />
-                  {formatNumber(mod.download_count)}
+                <div className="flex items-center justify-center gap-1 text-sm font-semibold text-foreground">
+                  <Download className="h-3.5 w-3.5 text-muted-foreground" />
+                  <AnimatedNumber value={mod.download_count ?? 0} formatter={formatCompact} />
                 </div>
-                <div className="text-xs text-muted-foreground mt-0.5">下载</div>
+                <div className="mt-0.5 text-xs text-subtle">下载</div>
               </div>
               <div className="text-center">
-                <div className="flex items-center justify-center gap-1 text-base font-bold text-foreground">
-                  <Eye className="w-4 h-4 text-blue-400" />
-                  {formatNumber(mod.view_count)}
+                <div className="flex items-center justify-center gap-1 text-sm font-semibold text-foreground">
+                  <Eye className="h-3.5 w-3.5 text-muted-foreground" />
+                  <AnimatedNumber value={mod.view_count ?? 0} formatter={formatCompact} />
                 </div>
-                <div className="text-xs text-muted-foreground mt-0.5">浏览</div>
+                <div className="mt-0.5 text-xs text-subtle">浏览</div>
               </div>
               <div className="text-center">
-                <div className="flex items-center justify-center gap-1 text-base font-bold text-foreground">
-                  <ThumbsUp className="w-4 h-4 text-blue-400" />
-                  {formatNumber(mod.like_count)}
+                <div className="flex items-center justify-center gap-1 text-sm font-semibold text-foreground">
+                  <ThumbsUp className="h-3.5 w-3.5 text-muted-foreground" />
+                  <AnimatedNumber value={mod.like_count ?? 0} formatter={formatCompact} />
                 </div>
-                <div className="text-xs text-muted-foreground mt-0.5">点赞</div>
+                <div className="mt-0.5 text-xs text-subtle">点赞</div>
               </div>
             </div>
 
-            {/* Smart install button */}
             {(() => {
               const hasActiveDownload = downloadTasks.some(
-                (t) => t.platformModId === mod.id && (t.status === "downloading" || t.status === "paused")
+                (t) => t.platformModId === mod.id && (t.status === "downloading" || t.status === "paused"),
               )
               const isBusy = downloading || hasActiveDownload
 
               if (installed) {
                 if (isXxmi) {
                   return (
-                    <Button
-                      className="w-full gap-2"
-                      size="lg"
-                      onClick={() => { onNavigateToSettings?.(); }}
-                    >
-                      <Package className="w-4 h-4" />
+                    <Button className="w-full rounded-xl" size="lg" onClick={() => onNavigateToSettings?.()}>
+                      <Package className="h-4 w-4" />
                       前往 XXMI 设置
                     </Button>
                   )
                 }
                 return (
                   <Button
-                    className="w-full gap-2"
+                    className="w-full rounded-xl"
                     size="lg"
                     variant="destructive"
-                    onClick={handleUninstall}
+                    onClick={() => void handleUninstall()}
                     disabled={uninstalling}
                   >
-                    {uninstalling ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                    {uninstalling ? "卸载中..." : "卸载"}
+                    {uninstalling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                    {uninstalling ? "卸载中..." : "卸载模组"}
                   </Button>
                 )
               }
 
               return (
                 <Button
-                  className="w-full gap-2"
+                  className="w-full rounded-xl"
                   size="lg"
                   onClick={() => {
-                    if (!mod || !data) return
-                    if (isBusy) return
+                    if (!mod || !data || isBusy) return
                     void startInstall()
                   }}
                   disabled={isBusy || versions.length === 0}
                 >
-                  {isBusy ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="w-4 h-4" />
-                  )}
-                  {hasActiveDownload ? "下载中..." : (downloading ? "准备中..." : "一键安装")}
+                  {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                  {hasActiveDownload ? "下载队列中..." : downloading ? "准备中..." : "一键安装"}
                 </Button>
               )
             })()}
 
-            {/* Author */}
-            {mod.author && (
-              <div className="pt-4 border-t border-border">
-                <div className="text-xs text-muted-foreground mb-2">作者</div>
+            {mod.author ? (
+              <div className="border-t border-border pt-4">
+                <div className="mb-2 text-xs text-subtle">创作者</div>
                 <button
-                  className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-muted transition-colors w-full text-left"
+                  type="button"
+                  className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-transparent p-2 text-left transition-colors hover:border-border hover:bg-secondary"
                   onClick={() => mod.author?.user_number && onNavigate(`user:${mod.author.user_number}`)}
                 >
-                  <div className="w-9 h-9 rounded-full overflow-hidden bg-muted flex-shrink-0 flex items-center justify-center">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
                     {mod.author.avatar_url ? (
-                      <img src={mod.author.avatar_url} alt="" className="w-full h-full object-cover" />
+                      <SmoothImage src={mod.author.avatar_url} alt="" className="h-full w-full object-cover" />
                     ) : (
-                      <User className="w-4 h-4 text-muted-foreground" />
+                      <User className="h-4 w-4 text-muted-foreground" />
                     )}
                   </div>
-                  <div>
-                    <div className="text-sm font-medium text-foreground">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium text-foreground">
                       {mod.author.username || "匿名"}
                     </div>
-                    {mod.author.bio && (
-                      <div className="text-xs text-muted-foreground line-clamp-1">{mod.author.bio}</div>
-                    )}
+                    {mod.author.bio ? (
+                      <div className="line-clamp-1 text-xs text-muted-foreground">{mod.author.bio}</div>
+                    ) : null}
                   </div>
                 </button>
               </div>
-            )}
+            ) : null}
 
-            {/* Tags */}
-            {mod.tags && mod.tags.length > 0 && (
-              <div className="pt-4 border-t border-border">
-                <div className="text-xs text-muted-foreground mb-2">标签</div>
+            {mod.tags && mod.tags.length > 0 ? (
+              <div className="border-t border-border pt-4">
+                <div className="mb-2 text-xs text-subtle">标签</div>
                 <div className="flex flex-wrap gap-1.5">
                   {mod.tags.map((tag) => (
                     <span
                       key={tag}
-                      className="px-2 py-1 bg-muted text-muted-foreground text-xs rounded"
+                      className="rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs text-muted-foreground"
                     >
                       {tag}
                     </span>
                   ))}
                 </div>
               </div>
-            )}
+            ) : null}
 
-            {/* Time info */}
-            <div className="pt-4 border-t border-border text-xs text-muted-foreground">
-              <div className="flex justify-between">
-                <span>发布时间</span>
-                <span>{formatDate(mod.created_at)}</span>
-              </div>
+            <div className="tabular flex justify-between border-t border-border pt-4 text-xs text-subtle">
+              <span>发布时间</span>
+              <span>{formatDate(mod.created_at)}</span>
             </div>
           </div>
         </div>

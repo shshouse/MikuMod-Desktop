@@ -1,19 +1,12 @@
-import { Download, ExternalLink, FolderOpen, Loader2, LogOut, Play, RefreshCcw, Sparkles, Trash2 } from "lucide-react"
-import { useEffect, useState, useCallback } from "react"
-import { Button } from "@/components/ui/button"
 import type { ElectronAPI, XxmiFrameworkInfo } from "@shared/electron-api"
+import { XXMI_MI_GAME_MAP } from "@shared/xxmi"
+import { Download, ExternalLink, FolderOpen, Loader2, LogOut, Play, RefreshCcw, Sparkles, Trash2 } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { useDownloadStore } from "@/download/download-store"
 import { signOutDesktop } from "@/lib/auth"
 import { showToast } from "@/lib/toast"
-import { useDownloadStore } from "@/download/download-store"
-
-const MI_LABELS: Record<string, { label: string; game: string }> = {
-  GIMI: { label: 'GIMI', game: 'Genshin Impact' },
-  SRMI: { label: 'SRMI', game: 'Honkai: Star Rail' },
-  WWMI: { label: 'WWMI', game: 'Wuthering Waves' },
-  ZZMI: { label: 'ZZMI', game: 'Zenless Zone Zero' },
-  EFMI: { label: 'EFMI', game: 'Endfield' },
-  HIMI: { label: 'HIMI', game: 'Honkai Impact 3rd' },
-}
+import { staggerStyle } from "@/lib/utils"
 
 interface SettingsPageProps {
   onNavigate: (tab: string) => void
@@ -22,14 +15,14 @@ interface SettingsPageProps {
 export function SettingsPage({ onNavigate }: SettingsPageProps) {
   const [savedMessage, setSavedMessage] = useState("")
 
-  // Auto-update state
   const [appVersion, setAppVersion] = useState("")
-  const [updateStatus, setUpdateStatus] = useState<"idle" | "checking" | "available" | "downloading" | "ready" | "not-available" | "error">("idle")
+  const [updateStatus, setUpdateStatus] = useState<
+    "idle" | "checking" | "available" | "downloading" | "ready" | "not-available" | "error"
+  >("idle")
   const [updateInfo, setUpdateInfo] = useState<Awaited<ReturnType<ElectronAPI["updaterCheck"]>>["info"] | null>(null)
   const [updateProgress, setUpdateProgress] = useState(0)
   const [updateError, setUpdateError] = useState("")
 
-  // XXMI state
   const [xxmiInfo, setXxmiInfo] = useState<XxmiFrameworkInfo | null>(null)
   const [xxmiLoading, setXxmiLoading] = useState(false)
   const [xxmiUninstallConfirm, setXxmiUninstallConfirm] = useState(false)
@@ -41,20 +34,20 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
       const info = await window.electronAPI.xxmiGetFrameworkInfo()
       setXxmiInfo(info)
     } catch (e) {
-      console.error('Failed to get XXMI info:', e)
+      console.error("Failed to get XXMI info:", e)
     } finally {
       setXxmiLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    // Get app version
-    window.electronAPI?.getAppVersion?.().then((v) => setAppVersion(v || "dev")).catch(() => setAppVersion("dev"))
+    window.electronAPI
+      ?.getAppVersion?.()
+      .then((v) => setAppVersion(v || "dev"))
+      .catch(() => setAppVersion("dev"))
 
-    // Load XXMI info
-    refreshXxmiInfo()
+    void refreshXxmiInfo()
 
-    // Listen for updater events
     const unsubscribe = window.electronAPI?.onUpdaterEvent?.((data) => {
       switch (data.type) {
         case "update-available":
@@ -87,44 +80,47 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
     window.localStorage.removeItem("mikumod_local_paths")
     window.localStorage.removeItem("mikumod_desktop_custom_games")
     setSavedMessage("本地缓存已清理")
-    showToast({ message: "本地缓存已清理 (ﾉ>ω<)ﾉ", type: "success" })
-    window.setTimeout(() => setSavedMessage(""), 1500)
+    showToast({ message: "本地缓存已清理", type: "success" })
+    window.setTimeout(() => setSavedMessage(""), 1800)
   }
 
   const logout = async () => {
-    showToast({ message: "退出登录中 (づ｡◕‿‿◕｡)づ", type: "info", duration: 1200 })
     await signOutDesktop()
-    showToast({ message: "已退出登录 (｀・ω・´)", type: "success" })
+    showToast({ message: "已退出登录", type: "success" })
     onNavigate("mods")
   }
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
-      <div className="p-5 space-y-4">
-        {/* Page header */}
+    <div className="flex h-full flex-col overflow-y-auto">
+      <div className="mx-auto w-full max-w-3xl space-y-5 p-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold tracking-tight">偏好设置</h2>
-          {savedMessage && <span className="text-xs text-green-400">{savedMessage}</span>}
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">偏好设置</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">客户端版本更新、加载器框架管理与本地缓存维护</p>
+          </div>
+          {savedMessage ? (
+            <span className="motion-pop rounded-full border border-success-line bg-success-soft px-3 py-1 text-xs font-medium text-success">
+              {savedMessage}
+            </span>
+          ) : null}
         </div>
 
-        {/* Auto-update card */}
-        <div className="rounded-2xl bg-card overflow-hidden">
-          <div className="px-4 py-3 flex items-center gap-2 border-b border-border/50">
-            <Sparkles className="w-4 h-4 text-purple-400" />
-            <h3 className="text-sm font-medium">应用更新</h3>
+        <div className="surface-panel motion-stagger overflow-hidden" style={staggerStyle(0)}>
+          <div className="flex items-center gap-2.5 border-b border-border px-5 py-3.5">
+            <Sparkles className="h-4 w-4 text-foreground" />
+            <h3 className="text-sm font-semibold text-foreground">应用更新</h3>
           </div>
-          <div className="p-4 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="p-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium text-foreground/90">当前版本</p>
-                <p className="text-xs text-muted-foreground mt-0.5">v{appVersion || "..."}</p>
+                <p className="text-sm font-medium text-foreground">当前版本</p>
+                <p className="tabular mt-0.5 font-mono text-xs text-muted-foreground">v{appVersion || "..."}</p>
               </div>
 
-              {updateStatus === "idle" && (
+              {updateStatus === "idle" ? (
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 gap-2 rounded-lg"
                   onClick={async () => {
                     setUpdateStatus("checking")
                     setUpdateError("")
@@ -137,86 +133,95 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
                         setUpdateError(result.reason || "检查失败")
                       }
                     }
-                    // If available, the updater-event listener will handle it
                   }}
                 >
-                  <RefreshCcw className="w-3.5 h-3.5" />
+                  <RefreshCcw className="h-3.5 w-3.5" />
                   检查更新
                 </Button>
-              )}
-              {updateStatus === "checking" && (
+              ) : null}
+
+              {updateStatus === "checking" ? (
                 <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   正在检查...
                 </span>
-              )}
-              {updateStatus === "not-available" && (
-                <span className="text-xs text-green-400">已是最新版本</span>
-              )}
-              {updateStatus === "available" && (
+              ) : null}
+
+              {updateStatus === "not-available" ? (
+                <span className="rounded-full border border-success-line bg-success-soft px-2.5 py-0.5 text-xs font-medium text-success">
+                  已是最新版本
+                </span>
+              ) : null}
+
+              {updateStatus === "available" ? (
                 <Button
-                  variant="outline"
                   size="sm"
-                  className="h-8 gap-2 rounded-lg"
                   onClick={async () => {
                     setUpdateStatus("downloading")
                     await window.electronAPI?.updaterDownload?.()
                   }}
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="h-3.5 w-3.5" />
                   下载更新 {updateInfo?.version ? `v${updateInfo.version}` : ""}
                 </Button>
-              )}
-              {updateStatus === "downloading" && (
+              ) : null}
+
+              {updateStatus === "downloading" ? (
                 <div className="flex items-center gap-3">
-                  <div className="w-32 h-1.5 rounded-full bg-secondary overflow-hidden">
-                    <div className="h-full rounded-full bg-purple-500 transition-all" style={{ width: `${updateProgress}%` }} />
+                  <div className="relative h-2 w-36 overflow-hidden rounded-full bg-surface-well">
+                    <div
+                      className="relative h-full w-full origin-left overflow-hidden rounded-full bg-brand transition-transform duration-200 ease-(--ease-out)"
+                      style={{ transform: `scaleX(${Math.max(0, Math.min(100, updateProgress)) / 100})` }}
+                    >
+                      <div className="motion-sheen absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+                    </div>
                   </div>
-                  <span className="text-xs text-muted-foreground">{Math.round(updateProgress)}%</span>
+                  <span className="tabular text-xs text-muted-foreground">{Math.round(updateProgress)}%</span>
                 </div>
-              )}
-              {updateStatus === "ready" && (
-                <Button
-                  size="sm"
-                  className="h-8 gap-2 rounded-lg"
-                  onClick={() => window.electronAPI?.updaterInstall?.()}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
+              ) : null}
+
+              {updateStatus === "ready" ? (
+                <Button size="sm" onClick={() => window.electronAPI?.updaterInstall?.()}>
+                  <Sparkles className="h-3.5 w-3.5" />
                   立即重启安装
                 </Button>
-              )}
-              {updateStatus === "error" && (
+              ) : null}
+
+              {updateStatus === "error" ? (
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-destructive">{updateError}</span>
-                  <Button variant="outline" size="sm" className="h-7 text-xs rounded-lg" onClick={() => setUpdateStatus("idle")}>
+                  <Button variant="outline" size="sm" onClick={() => setUpdateStatus("idle")}>
                     重试
                   </Button>
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
         </div>
 
-        {/* XXMI Launcher card */}
-        <div className="rounded-2xl bg-card overflow-hidden">
-          <div className="px-4 py-3 flex items-center gap-2 border-b border-border/50">
-            <Play className="w-4 h-4 text-blue-400" />
-            <h3 className="text-sm font-medium">XXMI Launcher</h3>
-            {xxmiInfo?.version && <span className="text-xs text-muted-foreground ml-2">v{xxmiInfo.version}</span>}
+        <div className="surface-panel motion-stagger overflow-hidden" style={staggerStyle(1)}>
+          <div className="flex items-center gap-2.5 border-b border-border px-5 py-3.5">
+            <Play className="h-4 w-4 text-foreground" />
+            <h3 className="text-sm font-semibold text-foreground">XXMI 加载器框架</h3>
+            {xxmiInfo?.version ? (
+              <span className="tabular rounded-full border border-border bg-secondary px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                v{xxmiInfo.version}
+              </span>
+            ) : null}
           </div>
-          <div className="p-4 space-y-4">
-            {xxmiLoading && (
-              <div className="flex items-center justify-center py-4">
-                <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+          <div className="space-y-4 p-5">
+            {xxmiLoading ? (
+              <div className="flex items-center justify-center py-6">
+                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               </div>
-            )}
-            {!xxmiLoading && !xxmiInfo?.installed && (
-              <div className="text-center py-4">
-                <p className="text-sm text-muted-foreground mb-3">尚未导入 XXMI Launcher</p>
+            ) : null}
+
+            {!xxmiLoading && !xxmiInfo?.installed ? (
+              <div className="py-4 text-center">
+                <p className="mb-3 text-sm text-muted-foreground">尚未导入 XXMI 便携加载器包</p>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 gap-2 rounded-lg"
                   onClick={async () => {
                     const zipPath = await window.electronAPI?.selectModFile?.()
                     if (!zipPath) return
@@ -224,87 +229,97 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
                     try {
                       const result = await window.electronAPI?.xxmiImportPackage?.(zipPath)
                       if (result?.success) {
-                        showToast({ message: `XXMI ${result.version ?? ''} 导入成功`, type: 'success' })
+                        showToast({ message: `XXMI ${result.version ?? ""} 导入成功`, type: "success" })
                         await refreshXxmiInfo()
                       } else {
-                        showToast({ message: result?.error || '导入失败', type: 'error' })
+                        showToast({ message: result?.error || "导入失败", type: "error" })
                       }
                     } catch (e: any) {
-                      showToast({ message: e.message || '导入失败', type: 'error' })
+                      showToast({ message: e.message || "导入失败", type: "error" })
                     } finally {
                       setXxmiLoading(false)
                     }
                   }}
                 >
-                  <FolderOpen className="w-3.5 h-3.5" />
+                  <FolderOpen className="h-3.5 w-3.5" />
                   导入 XXMI 便携包
                 </Button>
               </div>
-            )}
-            {!xxmiLoading && xxmiInfo?.installed && (
+            ) : null}
+
+            {!xxmiLoading && xxmiInfo?.installed ? (
               <>
                 <div className="space-y-2">
-                  {xxmiInfo.miStatuses.filter(mi => mi.installed).map(mi => {
-                    return (
-                      <div key={mi.runtimeName} className="flex items-center justify-between p-2 rounded-lg bg-secondary/50">
+                  {xxmiInfo.miStatuses
+                    .filter((mi) => mi.installed)
+                    .map((mi) => (
+                      <div
+                        key={mi.runtimeName}
+                        className="flex items-center justify-between rounded-xl border border-border bg-background/60 p-3.5"
+                      >
                         <div>
-                          <p className="text-sm font-medium">{MI_LABELS[mi.runtimeName]?.game || mi.gameName}</p>
-                          <p className="text-xs text-muted-foreground">{mi.modsCount} Mods</p>
+                          <p className="text-sm font-medium text-foreground">
+                            {XXMI_MI_GAME_MAP[mi.runtimeName] || mi.gameName}
+                          </p>
+                          <p className="tabular mt-0.5 text-xs text-muted-foreground">
+                            {mi.runtimeName} · {mi.modsCount} 个模组
+                          </p>
                         </div>
                         <div className="flex items-center gap-2">
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-7 gap-1.5 rounded-lg text-xs"
+                            className="h-7.5 text-xs"
                             onClick={async () => {
-                              // 从 XXMI Config 读取游戏路径来创建快捷方式
                               const gameFolder = await window.electronAPI?.xxmiGetGameFolder?.(mi.gameName)
                               if (!gameFolder) {
-                                showToast({ message: '请先在游戏管理中设置游戏路径', type: 'info' })
+                                showToast({ message: "请先在游戏管理中设置游戏路径", type: "info" })
                                 return
                               }
-                              const result = await window.electronAPI?.xxmiCreateShortcut?.(mi.gameName, mi.runtimeName, gameFolder)
+                              const result = await window.electronAPI?.xxmiCreateShortcut?.(
+                                mi.gameName,
+                                mi.runtimeName,
+                                gameFolder,
+                              )
                               if (result?.success) {
-                                showToast({ message: `快捷方式已创建`, type: 'success' })
+                                showToast({ message: "桌面快捷方式已创建", type: "success" })
                               } else {
-                                showToast({ message: result?.error || '创建失败', type: 'error' })
+                                showToast({ message: result?.error || "创建失败", type: "error" })
                               }
                             }}
                           >
-                            <ExternalLink className="w-3 h-3" />
+                            <ExternalLink className="h-3 w-3" />
                             快捷方式
                           </Button>
                           <Button
-                            variant="outline"
+                            variant="secondary"
                             size="sm"
-                            className="h-7 gap-1.5 rounded-lg text-xs"
+                            className="h-7.5 text-xs"
                             onClick={async () => {
                               const gameFolder = await window.electronAPI?.xxmiGetGameFolder?.(mi.gameName)
                               if (!gameFolder) {
-                                showToast({ message: '请先在游戏管理中设置游戏路径', type: 'info' })
+                                showToast({ message: "请先在游戏管理中设置游戏路径", type: "info" })
                                 return
                               }
                               const result = await window.electronAPI?.xxmiLaunchGame?.(mi.gameName, gameFolder)
                               if (result?.success) {
-                                showToast({ message: '游戏已启动', type: 'success' })
+                                showToast({ message: "游戏已启动", type: "success" })
                               } else {
-                                showToast({ message: result?.error || '启动失败', type: 'error' })
+                                showToast({ message: result?.error || "启动失败", type: "error" })
                               }
                             }}
                           >
-                            <Play className="w-3 h-3" />
+                            <Play className="h-3 w-3" />
                             启动
                           </Button>
                         </div>
                       </div>
-                    )
-                  })}
+                    ))}
                 </div>
-                <div className="pt-2 border-t border-border/50">
+                <div className="border-t border-border pt-3">
                   <Button
                     variant={xxmiUninstallConfirm ? "destructive" : "outline"}
                     size="sm"
-                    className="h-7 gap-1.5 rounded-lg text-xs"
                     onClick={async () => {
                       if (!xxmiUninstallConfirm) {
                         setXxmiUninstallConfirm(true)
@@ -313,49 +328,56 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
                       setXxmiLoading(true)
                       try {
                         await window.electronAPI?.xxmiUninstall?.()
-                        showToast({ message: 'XXMI 已卸载', type: 'success' })
+                        showToast({ message: "XXMI 已卸载", type: "success" })
                         setXxmiUninstallConfirm(false)
                         await refreshXxmiInfo()
                       } catch (e: any) {
-                        showToast({ message: e.message || '卸载失败', type: 'error' })
+                        showToast({ message: e.message || "卸载失败", type: "error" })
                       } finally {
                         setXxmiLoading(false)
                       }
                     }}
                   >
-                    <Trash2 className="w-3 h-3" />
-                    {xxmiUninstallConfirm ? '确认卸载?' : '卸载 XXMI'}
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {xxmiUninstallConfirm ? "确认卸载框架" : "卸载 XXMI"}
                   </Button>
                 </div>
               </>
-            )}
+            ) : null}
           </div>
         </div>
 
-        {/* Danger zone card */}
-        <div className="rounded-2xl bg-destructive/5 border border-destructive/20 overflow-hidden">
-          <div className="px-4 py-3 border-b border-destructive/10">
-            <h3 className="text-sm font-medium text-destructive/80">危险操作</h3>
+        <div
+          className="motion-stagger overflow-hidden rounded-2xl border border-destructive-line bg-destructive-soft/35"
+          style={staggerStyle(2)}
+        >
+          <div className="border-b border-destructive-line/60 px-5 py-3.5">
+            <h3 className="text-sm font-semibold text-destructive">危险操作</h3>
           </div>
-          <div className="divide-y divide-destructive/10">
-            <div className="p-4 flex items-center justify-between">
+          <div className="divide-y divide-destructive-line/50">
+            <div className="flex items-center justify-between gap-4 p-5">
               <div>
-                <p className="text-sm font-medium text-foreground/90">清理本地缓存</p>
-                <p className="text-xs text-muted-foreground mt-0.5">清理下载队列、本地路径缓存和手动添加的游戏</p>
+                <p className="text-sm font-medium text-foreground">清理本地缓存</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">清空下载队列记录、本地路径记忆与手动添加的游戏条目</p>
               </div>
-              <Button variant="outline" size="sm" className="h-8 gap-2 rounded-lg border-destructive/20 hover:bg-destructive/10 hover:text-destructive" onClick={clearLocalCache}>
-                <RefreshCcw className="w-3.5 h-3.5" />
-                清理
+              <Button
+                variant="outline"
+                size="sm"
+                className="shrink-0 border-destructive-line text-destructive hover:bg-destructive-soft hover:text-destructive"
+                onClick={clearLocalCache}
+              >
+                <RefreshCcw className="h-3.5 w-3.5" />
+                清理缓存
               </Button>
             </div>
 
-            <div className="p-4 flex items-center justify-between">
+            <div className="flex items-center justify-between gap-4 p-5">
               <div>
-                <p className="text-sm font-medium text-foreground/90">退出登录</p>
-                <p className="text-xs text-muted-foreground mt-0.5">断开当前账号与桌面端的会话</p>
+                <p className="text-sm font-medium text-foreground">退出登录</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">断开当前账号与桌面端的登录会话</p>
               </div>
-              <Button variant="destructive" size="sm" className="h-8 gap-2 rounded-lg" onClick={() => void logout()}>
-                <LogOut className="w-3.5 h-3.5" />
+              <Button variant="destructive" size="sm" className="shrink-0" onClick={() => void logout()}>
+                <LogOut className="h-3.5 w-3.5" />
                 退出账号
               </Button>
             </div>

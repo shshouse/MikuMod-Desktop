@@ -1,22 +1,13 @@
-import { FolderOpen, Gamepad2, Loader2, MoreHorizontal, Plus, Radar, Search, X } from "lucide-react"
+import { resolveMiNameByGameName } from "@shared/xxmi"
+import { FolderOpen, Gamepad2, Loader2, MoreHorizontal, Plus, Radar, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { SmoothImage } from "@/components/ui/motion-primitives"
+import { staggerStyle } from "@/lib/utils"
 import { fetchGames } from "@/lib/api"
 import type { GameSummary } from "@/lib/api"
 import { saveCustomGames, saveLocalGamePaths } from "@/lib/desktop-config"
 import type { CustomGameEntry } from "@/lib/desktop-config"
-
-// gameName -> miName 映射, 用于检测到游戏后自动写入 XXMI Config
-function resolveMiName(gameName: string): string | null {
-  const lower = (gameName || "").toLowerCase()
-  if (lower.includes("endfield") || lower.includes("终末地")) return "EFMI"
-  if (lower.includes("genshin") || lower.includes("原神")) return "GIMI"
-  if (lower.includes("star rail") || lower.includes("星穹铁道") || lower.includes("星铁")) return "SRMI"
-  if (lower.includes("wuthering") || lower.includes("鸣潮")) return "WWMI"
-  if (lower.includes("zenless") || lower.includes("绝区零")) return "ZZMI"
-  if (lower.includes("honkai impact") || lower.includes("崩坏3") || lower.includes("崩坏3rd")) return "HIMI"
-  return null
-}
 
 interface DisplayGame extends GameSummary {
   source: "platform" | "local"
@@ -24,7 +15,6 @@ interface DisplayGame extends GameSummary {
 
 interface GamesPageProps {
   searchQuery: string
-  // 由 App 提升的共享状态
   sharedLocalPaths?: Record<string, string>
   onPathsChange?: (paths: Record<string, string>) => void
   sharedCustomGames?: CustomGameEntry[]
@@ -43,7 +33,6 @@ export function GamesPage({
   const [isScanning, setIsScanning] = useState(false)
   const [scanResult, setScanResult] = useState<string | null>(null)
 
-  // 本地 fallback（当独立使用时），正常由 App 提供
   const [localLocalPaths, setLocalLocalPaths] = useState<Record<string, string>>({})
   const [localCustomGames, setLocalCustomGames] = useState<CustomGameEntry[]>([])
 
@@ -103,13 +92,11 @@ export function GamesPage({
     const selectedPath = await window.electronAPI?.selectDirectory()
     if (!selectedPath) return
     persistPaths({ ...localPaths, [gameId]: selectedPath })
-    // 自动写入 XXMI Config
-    const game = games.find(g => g.id === gameId) || customGames.find(g => g.id === gameId)
-    if (game) {
-      const miName = resolveMiName(game.name)
-      if (miName) {
-        try { await window.electronAPI?.xxmiWriteGameFolder?.(game.name, selectedPath) } catch {}
-      }
+    const game = games.find((g) => g.id === gameId) || customGames.find((g) => g.id === gameId)
+    if (game && resolveMiNameByGameName(game.name)) {
+      try {
+        await window.electronAPI?.xxmiWriteGameFolder?.(game.name, selectedPath)
+      } catch {}
     }
   }
 
@@ -135,7 +122,6 @@ export function GamesPage({
       const nextPaths = { ...localPaths }
       const matched: string[] = []
 
-      // Steam 检测
       const steamGames = await window.electronAPI.scanSteamGames()
       if (steamGames?.length) {
         const steamMap = new Map<string, string>()
@@ -150,15 +136,12 @@ export function GamesPage({
         }
       }
 
-      // 终末地检测(EFMI,非 Steam 渠道)
       if (window.electronAPI?.detectEndfield) {
         const endfield = await window.electronAPI.detectEndfield()
         if (endfield?.length) {
-          const ENDFIELD_NAME_KEYS = ["endfield", "终末地"]
           for (const game of games) {
             if (nextPaths[game.id]) continue
-            const nameLower = (game.name || "").toLowerCase()
-            if (!ENDFIELD_NAME_KEYS.some((k) => nameLower.includes(k.toLowerCase()))) continue
+            if (resolveMiNameByGameName(game.name) !== "EFMI") continue
             nextPaths[game.id] = endfield[0].installPath
             matched.push(game.name)
             break
@@ -170,17 +153,12 @@ export function GamesPage({
         persistPaths(nextPaths)
         setScanResult(`已检测到 ${matched.length} 个游戏：${matched.join("、")}`)
 
-        // 自动写入 XXMI Config.json: 检测到游戏路径后同步到 XXMI 配置
         for (const game of games) {
           const detectedPath = nextPaths[game.id]
-          if (!detectedPath) continue
-          const miName = resolveMiName(game.name)
-          if (!miName) continue
+          if (!detectedPath || !resolveMiNameByGameName(game.name)) continue
           try {
             await window.electronAPI?.xxmiWriteGameFolder?.(game.name, detectedPath)
-          } catch {
-            // 写入失败不阻塞检测流程, 用户启动游戏时会再次写入
-          }
+          } catch {}
         }
       } else {
         setScanResult("未检测到任何已安装的支持游戏")
@@ -204,103 +182,125 @@ export function GamesPage({
   }
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
-      <div className="p-5 space-y-4">
-        {/* Page header */}
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold tracking-tight">游戏管理</h2>
+    <div className="flex h-full flex-col overflow-y-auto">
+      <div className="space-y-5 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">游戏管理</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">绑定本地游戏安装路径以开启一键模组部署</p>
+          </div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" className="gap-2 rounded-lg" onClick={() => void handleAutoDetect()} disabled={isScanning}>
-              {isScanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
-              {isScanning ? "检测中..." : "自动检测"}
+            <Button size="sm" variant="outline" onClick={() => void handleAutoDetect()} disabled={isScanning}>
+              {isScanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Radar className="h-4 w-4" />}
+              {isScanning ? "扫描中..." : "自动检测"}
             </Button>
-            <Button size="sm" className="gap-2 rounded-lg" onClick={() => void handleManualAdd()}>
-              <Plus className="w-4 h-4" />
+            <Button size="sm" onClick={() => void handleManualAdd()}>
+              <Plus className="h-4 w-4" />
               手动添加
             </Button>
           </div>
         </div>
 
-        {scanResult && (
-          <div className="px-4 py-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-sm text-blue-400 flex items-center gap-2">
-            <Radar className="w-4 h-4 shrink-0" />
+        {scanResult ? (
+          <div className="motion-toast-in flex items-center gap-2.5 rounded-2xl border border-brand-line bg-brand-soft px-4 py-3 text-xs text-brand">
+            <Radar className="h-4 w-4 shrink-0" />
             <span>{scanResult}</span>
-            <button className="ml-auto text-blue-400/60 hover:text-blue-400 transition-colors" onClick={() => setScanResult(null)}>
-              <X className="w-3.5 h-3.5" />
+            <button
+              type="button"
+              aria-label="关闭提示"
+              className="ml-auto cursor-pointer rounded-full p-1 text-brand/70 transition-colors hover:bg-brand-soft hover:text-brand"
+              onClick={() => setScanResult(null)}
+            >
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
-        )}
+        ) : null}
 
-        {/* Games grid card */}
-        <div className="rounded-2xl bg-card p-4">
+        <div className="surface-panel p-5">
           {isLoading ? (
-            <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
-              <Search className="w-8 h-8 animate-pulse" />
+            <div className="flex h-64 flex-col items-center justify-center gap-3 text-muted-foreground">
+              <Loader2 className="h-6 w-6 animate-spin" />
               <p className="text-sm">正在加载支持的游戏...</p>
             </div>
           ) : mergedGames.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
-              <Gamepad2 className="w-12 h-12 text-muted-foreground/30 mb-2" />
-              <p className="text-sm">没有匹配的游戏</p>
+            <div className="flex h-64 flex-col items-center justify-center gap-3 text-muted-foreground">
+              <Gamepad2 className="h-10 w-10 text-subtle" />
+              <p className="text-sm text-foreground">没有匹配的游戏</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-              {mergedGames.map((game) => {
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+              {mergedGames.map((game, idx) => {
                 const localPath = localPaths[game.id]
                 const coverImage = game.images?.[0]
                 return (
                   <div
                     key={game.id}
-                    className="group flex flex-col rounded-xl border border-border/50 bg-background overflow-hidden hover:border-blue-500/30 transition-all"
+                    style={staggerStyle(idx)}
+                    className="surface-card-interactive motion-stagger group flex flex-col overflow-hidden rounded-2xl bg-background/60"
                   >
-                    <div className="h-24 bg-muted relative overflow-hidden flex items-center justify-center">
-                      {coverImage ? (
-                        <img src={coverImage} alt={game.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                      ) : (
-                        <Gamepad2 className="w-8 h-8 text-muted-foreground/30" />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+                    <div className="relative flex h-28 items-center justify-center overflow-hidden bg-surface-well">
+                      <SmoothImage
+                        src={coverImage}
+                        alt={game.name}
+                        className="h-full w-full object-cover transition-transform duration-350 ease-(--ease-spring) group-hover:scale-[1.04]"
+                        fallback={<Gamepad2 className="h-8 w-8 text-subtle" />}
+                      />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
+                      {localPath ? (
+                        <span className="absolute top-2.5 right-2.5 rounded-full border border-success-line bg-black/70 px-2.5 py-0.5 text-[11px] font-medium text-success">
+                          已配置
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="p-3.5 flex flex-col flex-1">
+                    <div className="flex flex-1 flex-col p-4">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-sm font-semibold text-foreground/90 group-hover:text-blue-400 transition-colors line-clamp-1">
+                        <div className="min-w-0">
+                          <h3 className="line-clamp-1 text-sm font-semibold text-foreground transition-colors group-hover:text-white">
                             {game.name}
                           </h3>
-                          <p className="text-xs text-muted-foreground mt-0.5">
+                          <p className="mt-0.5 text-xs text-subtle">
                             {game.source === "local" ? "本地手动添加" : "平台支持游戏"}
                           </p>
                         </div>
-                        <Button variant="ghost" size="icon" className="shrink-0 -mr-2 -mt-1 opacity-50 hover:opacity-100 h-7 w-7" onClick={() => void openGameFolder(game.id)}>
-                          <MoreHorizontal className="w-4 h-4" />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="-mt-1 -mr-1.5 h-7 w-7 shrink-0"
+                          onClick={() => void openGameFolder(game.id)}
+                          aria-label="打开游戏目录"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
                         </Button>
                       </div>
 
-                      <div className="mt-2 text-xs text-muted-foreground">
+                      <div className="mt-2.5 text-xs">
                         {localPath ? (
                           <button
-                            className="flex items-center gap-1.5 text-green-500/90 cursor-pointer hover:text-green-400 transition-colors"
+                            type="button"
+                            className="flex max-w-full cursor-pointer items-center gap-1.5 text-success transition-opacity hover:opacity-85"
                             onClick={() => void openGameFolder(game.id)}
                           >
-                            <FolderOpen className="w-3.5 h-3.5" />
-                            <span className="truncate" title={localPath}>{localPath}</span>
+                            <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate" title={localPath}>
+                              {localPath}
+                            </span>
                           </button>
                         ) : (
-                          <div className="flex items-center gap-1.5 text-muted-foreground/60">
-                            <FolderOpen className="w-3.5 h-3.5" />
+                          <div className="flex items-center gap-1.5 text-subtle">
+                            <FolderOpen className="h-3.5 w-3.5 shrink-0" />
                             <span>尚未设置游戏路径</span>
                           </div>
                         )}
                       </div>
 
-                      <div className="mt-auto pt-3 flex items-center justify-between">
-                        <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground">
+                      <div className="mt-auto flex items-center justify-between pt-3.5">
+                        <span className="tabular rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
                           模组 {game.mod_count || 0}
                         </span>
                         <Button
                           size="sm"
-                          variant={localPath ? "outline" : "secondary"}
-                          className="h-7 text-xs px-3 rounded-lg"
+                          variant={localPath ? "outline" : "default"}
+                          className="h-7.5 rounded-lg px-3 text-xs"
                           onClick={() => void (localPath ? openGameFolder(game.id) : handleSetPath(game.id))}
                         >
                           {localPath ? "打开目录" : "设置路径"}

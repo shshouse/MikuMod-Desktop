@@ -6,12 +6,14 @@ import {
   DOH_EARLY_RETURN_GRACE_MS,
   DOH_TOTAL_TIMEOUT_MS,
 } from './constants'
+import { normalizeIP } from './domains'
 
 const dnsPromises = dns.promises
 
 function pushUniqueIPs(target: string[], seen: Set<string>, values: string[] | undefined) {
-  for (const ip of values || []) {
-    if (!net.isIP(ip) || seen.has(ip)) continue
+  for (const rawIp of values || []) {
+    const ip = normalizeIP(rawIp)
+    if (!ip || seen.has(ip)) continue
     seen.add(ip)
     target.push(ip)
   }
@@ -29,8 +31,9 @@ export async function resolveCandidatesViaDoh(domain: string): Promise<string[]>
           const response = await fetch(url, { headers, signal: AbortSignal.timeout(DOH_PROVIDER_TIMEOUT_MS) })
           const data = await response.json() as { Answer?: { type: number; data: string }[] }
           return (data.Answer || [])
-            .filter(a => a.type === 1 && net.isIP(a.data))
-            .map(a => a.data)
+            .filter(a => a.type === 1)
+            .map(a => normalizeIP(a.data))
+            .filter((ip): ip is string => Boolean(ip))
         } catch {
           return []
         }

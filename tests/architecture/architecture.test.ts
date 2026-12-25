@@ -3,6 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const SRC_DIR = path.resolve(process.cwd(), 'src')
+const TESTS_DIR = path.resolve(process.cwd(), 'tests')
 const CODE_EXTS = new Set(['.ts', '.tsx'])
 
 function walkFiles(dir: string): string[] {
@@ -117,14 +118,16 @@ describe('MikuMod-Desktop 架构守卫', () => {
   it('src 顶层严格保持 main / preload / renderer / shared 四端分层，且 shared 保持跨进程纯净', () => {
     const topDirs = fs
       .readdirSync(SRC_DIR, { withFileTypes: true })
-      .filter(e => e.isDirectory())
-      .map(e => e.name)
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
       .sort()
     expect(topDirs).toEqual(['main', 'preload', 'renderer', 'shared'])
 
     const sharedForbidden = [
       /from\s+['"]electron['"]/,
       /from\s+['"]node:/,
+      /from\s+['"]path['"]/,
+      /from\s+['"]fs['"]/,
       /from\s+['"]react['"]/,
       /from\s+['"]@main\//,
       /from\s+['"]@\//,
@@ -136,6 +139,22 @@ describe('MikuMod-Desktop 架构守卫', () => {
       for (const pattern of sharedForbidden) {
         expect(content, `${toRel(file)} 命中了禁用依赖 ${pattern}`).not.toMatch(pattern)
       }
+    }
+  })
+
+  it('主进程入口 index.ts 仅负责生命周期编排，所有 IPC handler 按领域共置到独立模块', () => {
+    const mainEntry = fs.readFileSync(path.join(SRC_DIR, 'main', 'index.ts'), 'utf8')
+    expect(mainEntry).not.toMatch(/\bipcMain\.(?:handle|on)\b/)
+  })
+
+  it('tests 目录按 src 领域镜像分类，禁止退回扁平 tests/unit 杂物桶', () => {
+    const testTopDirs = fs
+      .readdirSync(TESTS_DIR, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+    expect(testTopDirs).not.toContain('unit')
+    for (const dir of testTopDirs) {
+      expect(['architecture', 'main', 'preload', 'renderer', 'shared']).toContain(dir)
     }
   })
 
@@ -166,8 +185,8 @@ describe('MikuMod-Desktop 架构守卫', () => {
       }
     }
 
-    const fileCycles = findCycles(fileAdj).map(c => c.map(toRel).join(' -> '))
-    const modCycles = findCycles(modAdj).map(c => c.join(' -> '))
+    const fileCycles = findCycles(fileAdj).map((c) => c.map(toRel).join(' -> '))
+    const modCycles = findCycles(modAdj).map((c) => c.join(' -> '))
 
     expect(fileCycles).toEqual([])
     expect(modCycles).toEqual([])
@@ -178,8 +197,8 @@ describe('MikuMod-Desktop 架构守卫', () => {
 
     function checkDir(dir: string) {
       const entries = fs.readdirSync(dir, { withFileTypes: true })
-      const subDirs = entries.filter(e => e.isDirectory())
-      const files = entries.filter(e => e.isFile())
+      const subDirs = entries.filter((e) => e.isDirectory())
+      const files = entries.filter((e) => e.isFile())
       if (subDirs.length === 0 && files.length <= 1) {
         singleFileLeafDirs.push(dir.replace(/\\/g, '/').replace(srcPrefix, ''))
       }

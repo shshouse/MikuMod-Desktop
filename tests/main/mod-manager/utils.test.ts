@@ -5,7 +5,7 @@ import {
   deepClone,
   sanitizeSegment,
   toRelativePosix,
-} from '../../src/main/mod-manager/utils'
+} from '../../../src/main/mod-manager/utils'
 
 describe('mod manager utils', () => {
   it('清理非法文件名字符并限制长度', () => {

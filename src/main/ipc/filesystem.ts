@@ -2,9 +2,18 @@ import path from 'path'
 import fsPromises from 'fs/promises'
 import { ipcMain, dialog, shell } from 'electron'
 import { getMainWindow } from '../core/window'
-import { isPathAllowed, authorizeBaseDir, authorizeFile, isBlockedSystemDir } from '../core/security'
+import {
+  isPathAllowed,
+  isDataFilePathAllowed,
+  authorizeBaseDir,
+  authorizeFile,
+  isAllowedExternalUrl,
+  isBlockedSystemDir,
+} from '../core/security'
 import { getDesktopPaths } from '../core/paths'
 import { IpcChannels } from '@shared/ipc-channels'
+
+const MAX_DATA_FILE_BYTES = 5 * 1024 * 1024
 
 export function registerFilesystemIPC() {
   const paths = getDesktopPaths()
@@ -55,12 +64,13 @@ export function registerFilesystemIPC() {
   ipcMain.handle(IpcChannels.filesystem.openDirectory, async (_e, dirPath: string) => {
     try {
       if (!isPathAllowed(dirPath)) { console.warn(`open-directory blocked: ${dirPath}`); return }
+      const stat = await fsPromises.lstat(dirPath)
+      if (!stat.isDirectory()) { console.warn(`open-directory blocked (not a directory): ${dirPath}`); return }
       await shell.openPath(dirPath)
     } catch (error) { console.error('open-directory error:', error) }
   })
 
   ipcMain.handle(IpcChannels.filesystem.openExternal, async (_e, url: string) => {
-    const { isAllowedExternalUrl } = await import('../core/security')
     try {
       if (!isAllowedExternalUrl(url)) { console.warn(`open-external blocked: ${url}`); return }
       await shell.openExternal(url)
@@ -77,14 +87,20 @@ export function registerFilesystemIPC() {
 
   ipcMain.handle(IpcChannels.filesystem.readFile, async (_e, filePath: string) => {
     try {
-      if (!isPathAllowed(filePath)) { console.warn(`read-file blocked: ${filePath}`); return null }
+      if (!isDataFilePathAllowed(filePath)) { console.warn(`read-file blocked: ${filePath}`); return null }
+      const stat = await fsPromises.lstat(filePath)
+      if (!stat.isFile() || stat.size > MAX_DATA_FILE_BYTES) return null
       return await fsPromises.readFile(filePath, 'utf-8')
     } catch (error) { console.error(`read-file error (${filePath}):`, error); return null }
   })
 
   ipcMain.handle(IpcChannels.filesystem.writeFile, async (_e, filePath: string, content: string) => {
     try {
-      if (!isPathAllowed(filePath)) { console.warn(`write-file blocked: ${filePath}`); return false }
+      if (typeof content !== 'string' || Buffer.byteLength(content, 'utf-8') > MAX_DATA_FILE_BYTES) {
+        console.warn(`write-file rejected (invalid payload): ${filePath}`)
+        return false
+      }
+      if (!isDataFilePathAllowed(filePath, { forWrite: true })) { console.warn(`write-file blocked: ${filePath}`); return false }
       await fsPromises.mkdir(path.dirname(filePath), { recursive: true })
       await fsPromises.writeFile(filePath, content, 'utf-8')
       return true
@@ -101,7 +117,9 @@ export function registerFilesystemIPC() {
 
   ipcMain.handle(IpcChannels.filesystem.deleteFile, async (_e, filePath: string) => {
     try {
-      if (!isPathAllowed(filePath)) { console.warn(`delete-file blocked: ${filePath}`); return false }
+      if (!isDataFilePathAllowed(filePath, { forWrite: true })) { console.warn(`delete-file blocked: ${filePath}`); return false }
+      const stat = await fsPromises.lstat(filePath)
+      if (!stat.isFile()) return false
       await fsPromises.unlink(filePath)
       return true
     } catch (error: any) {

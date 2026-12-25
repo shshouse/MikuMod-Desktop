@@ -1,12 +1,10 @@
-import { fetchModDetail, getDownloadToken } from "@/lib/api"
-import type { ModDetailSummary, ModDependencySummary, ModVersionSummary } from "@/lib/api"
 import type { ManagedModSummary } from "@shared/electron-api"
-import { useDownloadStore, XXMI_IMPORT_MARKER } from "./download-store"
-import { showToast } from "@/lib/toast"
+import { XXMI_GAME_ID, XXMI_GAME_NAME, XXMI_IMPORT_MARKER, XXMI_MOD_NUMBER } from "@shared/xxmi"
+import { fetchModDetail, getDownloadToken } from "@/lib/api"
+import type { ModDependencySummary, ModDetailSummary, ModVersionSummary } from "@/lib/api"
 import { showConfirm } from "@/lib/confirm"
-
-const XXMI_GAME_ID = "__xxmi__"
-const XXMI_GAME_NAME = "XXMI"
+import { showToast } from "@/lib/toast"
+import { useDownloadStore } from "./download-store"
 
 function formatSize(bytes?: number | null) {
   return bytes ? `${(bytes / (1024 * 1024)).toFixed(2)} MB` : "未知"
@@ -21,12 +19,11 @@ async function queueDownload(input: {
   versionId?: string
   versionString?: string
   autoInstallAfterTaskIds?: string[]
-  /** 下载保存目录路径，不填则走默认逻辑 */
   saveDir?: string
 }) {
   const token = await getDownloadToken(input.modId, input.versionId)
   const platformModId: string | undefined = input.modId
-  const isXxmi = input.gameId === XXMI_GAME_ID || String(input.modNumber) === "9"
+  const isXxmi = input.gameId === XXMI_GAME_ID || String(input.modNumber) === XXMI_MOD_NUMBER
   const saveDirMarker = isXxmi ? XXMI_IMPORT_MARKER : input.saveDir
 
   const taskId = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
@@ -37,7 +34,7 @@ async function queueDownload(input: {
     game: input.gameName,
     url: token.url,
     fileName: isXxmi
-      ? `original${(token.fileName?.match(/\.(zip|rar|7z)$/i)?.[0] || '.zip').toLowerCase()}`
+      ? `original${(token.fileName?.match(/\.(zip|rar|7z)$/i)?.[0] || ".zip").toLowerCase()}`
       : token.fileName,
     archiveFileName: token.fileName,
     size: formatSize(token.fileSize),
@@ -61,12 +58,15 @@ export interface OneClickInstallInput {
 
 export type OneClickInstallResult = { status: "ok" | "cancelled" }
 
-export async function queueOneClickInstall({ detail, selectedVersionId, resolveGamePath }: OneClickInstallInput): Promise<OneClickInstallResult> {
+export async function queueOneClickInstall({
+  detail,
+  selectedVersionId,
+  resolveGamePath,
+}: OneClickInstallInput): Promise<OneClickInstallResult> {
   const { mod, versions } = detail
 
-  // modNumber=9 是 XXMI 框架包, 走 XXMI 导入, 不走普通 mod 安装
-  // API 返回 mod_number 是数字, 必须用 String() 统一类型
-  if (String(mod.mod_number) === "9") {
+  // 主站接口返回的 mod_number 可能为数值类型，统一转字符串比对框架包编号
+  if (String(mod.mod_number) === XXMI_MOD_NUMBER) {
     const result = await queueXxmiInstall({ detail, selectedVersionId })
     return { status: result.status === "ok" ? "ok" : "cancelled" }
   }
@@ -78,16 +78,23 @@ export async function queueOneClickInstall({ detail, selectedVersionId, resolveG
   if (!gamePath) return { status: "cancelled" }
   const selectedVersion = versions.find((v) => v.id === (selectedVersionId || versions[0]?.id)) || versions[0]
   const versionString = selectedVersion?.version || undefined
-  const deps = (mod.dependencies || []).filter((d: ModDependencySummary) => d.dependency_type === "required" && d.mod_id)
+  const deps = (mod.dependencies || []).filter(
+    (d: ModDependencySummary) => d.dependency_type === "required" && d.mod_id,
+  )
   let managed: ManagedModSummary[] = []
-  try { managed = await window.electronAPI.listManagedMods({ gameId, gameName }) } catch { /* empty */ }
+  try {
+    managed = await window.electronAPI.listManagedMods({ gameId, gameName })
+  } catch {}
   const managedByPlatformId = new Map(managed.filter((m) => m.platformModId).map((m) => [m.platformModId!, m]))
   const needInstall: ManagedModSummary[] = []
   const needDownload: ModDependencySummary[] = []
   for (const dep of deps) {
     const local = managedByPlatformId.get(dep.mod_id)
     if (local?.installed) continue
-    if (local && !local.installed) { needInstall.push(local); continue }
+    if (local && !local.installed) {
+      needInstall.push(local)
+      continue
+    }
     needDownload.push(dep)
   }
   const missing = [...needInstall.map((m) => m.name), ...needDownload.map((d) => d.title || d.mod_id)]
@@ -106,7 +113,7 @@ export async function queueOneClickInstall({ detail, selectedVersionId, resolveG
   }
   const depTaskIds: string[] = []
   for (const dep of needDownload) {
-    const isXxmiDep = String(dep.mod_number) === "9"
+    const isXxmiDep = String(dep.mod_number) === XXMI_MOD_NUMBER
     const tid = await queueDownload({
       modId: dep.mod_id,
       modNumber: dep.mod_number,
@@ -130,7 +137,13 @@ export async function queueOneClickInstall({ detail, selectedVersionId, resolveG
     saveDir: gamePath,
     autoInstallAfterTaskIds: depTaskIds.length > 0 ? depTaskIds : undefined,
   })
-  showToast({ message: needDownload.length > 0 ? `已加入下载队列 (含 ${needDownload.length} 个前置)，完成后自动安装` : "已加入下载队列，完成后自动安装", type: "success" })
+  showToast({
+    message:
+      needDownload.length > 0
+        ? `已加入下载队列（含 ${needDownload.length} 个前置），完成后自动安装`
+        : "已加入下载队列，完成后自动安装",
+    type: "success",
+  })
   return { status: "ok" }
 }
 
@@ -139,12 +152,16 @@ export async function queueXxmiInstall(input: {
   selectedVersionId?: string | null
 }): Promise<{ status: "ok" | "cancelled" | "already_installed" }> {
   const { mod, versions } = input.detail
-  const deps = (mod.dependencies || []).filter((d: ModDependencySummary) => d.dependency_type === "required" && d.mod_id)
+  const deps = (mod.dependencies || []).filter(
+    (d: ModDependencySummary) => d.dependency_type === "required" && d.mod_id,
+  )
   if (deps.length > 0) {
     showToast({ message: "XXMI 包含前置模组，请通过普通安装流程安装", type: "info" })
     return { status: "cancelled" }
   }
-  const managed = await window.electronAPI.listManagedMods({ gameId: XXMI_GAME_ID, gameName: XXMI_GAME_NAME }).catch(() => [])
+  const managed = await window.electronAPI
+    .listManagedMods({ gameId: XXMI_GAME_ID, gameName: XXMI_GAME_NAME })
+    .catch(() => [])
   const local = managed.find((m) => m.platformModId === mod.id)
   if (local?.installed) {
     showToast({ message: "XXMI 已安装", type: "info" })
@@ -157,7 +174,9 @@ export async function queueXxmiInstall(input: {
     gameId: XXMI_GAME_ID,
     gameName: XXMI_GAME_NAME,
     versionId: input.selectedVersionId || versions[0]?.id,
-    versionString: (versions.find((v) => v.id === (input.selectedVersionId || versions[0]?.id)) || versions[0])?.version || undefined,
+    versionString:
+      (versions.find((v) => v.id === (input.selectedVersionId || versions[0]?.id)) || versions[0])?.version ||
+      undefined,
   })
   showToast({ message: "已加入下载队列，下载完成后自动导入", type: "success" })
   return { status: "ok" }
@@ -174,5 +193,5 @@ export async function queueOneClickInstallByModNumber(input: {
 
 export function showOneClickInstallError(error: unknown) {
   const msg = error instanceof Error ? error.message : "未知错误"
-  showToast({ message: `安装失败: ${msg}`, type: "error" })
+  showToast({ message: `安装失败：${msg}`, type: "error" })
 }

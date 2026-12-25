@@ -2,90 +2,83 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/*
- * MikuMod Desktop 设计 token
- * 母版：docs/shared/tokens.css（三端共用数值，本文件是暗色剪裁版）
- * 基调：近黑画布 / 灰阶分层 / 蓝色只用于链接、焦点、选中
- *
- * 注意：本应用为暗色单主题。@theme 里直接给暗色值，不再依赖 .dark 类切换。
- * 清理遗留的 dark: 变体是后续独立任务（先 grep 再改，不要手翻）。
- */
-
 @theme {
-  /* ============ 面：靠亮度差分层，不用阴影 ============ */
-  --color-background: #0a0a0b;
-  --color-foreground: #f2f2f5;
-  --color-card: #101012;
-  --color-card-foreground: #f2f2f5;
-  --color-popover: #16161a;
-  --color-popover-foreground: #f2f2f5;
+  /* Vercel Geist Dark 灰阶表面：靠明度阶梯与 1px 微亮边线分层 */
+  --color-background: #0a0a0c;
+  --color-foreground: #f3f3f6;
+  --color-surface-well: #08080a;
+  --color-card: #111114;
+  --color-card-foreground: #f3f3f6;
+  --color-popover: #141418;
+  --color-popover-foreground: #f3f3f6;
 
-  /* 扩展面（新页面优先用这组，语义更清楚） */
-  --color-canvas: #0a0a0b;
-  --color-surface: #101012;
-  --color-elevated: #16161a;
-  --color-raised: #1c1c21;
-  --color-overlay: #16161a;
+  --color-canvas: #0a0a0c;
+  --color-surface: #111114;
+  --color-elevated: #16161b;
+  --color-raised: #1e1e25;
+  --color-overlay: #141418;
 
-  /* ============ 品牌：主按钮是白色，不是蓝色 ============ */
-  --color-primary: #ededed;
-  --color-primary-foreground: #0a0a0b;
+  /* 主操作：高对比近白实底 + 深黑字 */
+  --color-primary: #f2f2f5;
+  --color-primary-hover: #ffffff;
+  --color-primary-foreground: #09090b;
 
-  /* ============ 次级与 hover 底 ============ */
-  --color-secondary: #16161a;
-  --color-secondary-foreground: #f2f2f5;
-  --color-muted: #16161a;
-  --color-muted-foreground: #a1a1ab;
-  --color-subtle: #6c6c78;
-  --color-accent: #1c1c21; /* shadcn 的 accent 是 hover 底色，不是品牌色 */
-  --color-accent-foreground: #f2f2f5;
+  /* 次级表面与悬停底 */
+  --color-secondary: #17171c;
+  --color-secondary-foreground: #f3f3f6;
+  --color-muted: #17171c;
+  --color-muted-foreground: #9d9da8;
+  --color-subtle: #666672;
+  --color-accent: #1e1e25;
+  --color-accent-foreground: #f3f3f6;
 
-  /* ============ 状态色：只做圆点和文字，不做彩色药丸 ============ */
-  --color-destructive: #f85149;
-  --color-destructive-foreground: #0a0a0b;
+  /* 状态色体系 */
+  --color-destructive: #e5484d;
+  --color-destructive-foreground: #ffffff;
+  --color-destructive-soft: rgba(229, 72, 77, 0.12);
+  --color-destructive-line: rgba(229, 72, 77, 0.28);
+
   --color-success: #3fb950;
-  --color-warning: #d29922;
+  --color-success-soft: rgba(63, 185, 80, 0.12);
+  --color-success-line: rgba(63, 185, 80, 0.26);
 
-  /* ============ 线 ============ */
-  --color-border: #24242a;
-  --color-input: #32323a;
-  --color-border-hover: #43434d;
-  --color-ring: #7aaaff;
+  --color-warning: #f5a623;
+  --color-warning-soft: rgba(245, 166, 35, 0.12);
+  --color-warning-line: rgba(245, 166, 35, 0.26);
 
-  /* ============ 侧栏 ============ */
-  --color-sidebar: #101012;
-  --color-sidebar-foreground: #a1a1ab;
-  --color-sidebar-border: #24242a;
-  --color-sidebar-accent: #1c1c21;
-  --color-sidebar-accent-foreground: #f2f2f5;
-  --color-sidebar-ring: #7aaaff;
+  /* 边线与焦点环 */
+  --color-border: rgba(255, 255, 255, 0.075);
+  --color-input: rgba(255, 255, 255, 0.12);
+  --color-border-hover: rgba(255, 255, 255, 0.20);
+  --color-ring: rgba(82, 168, 255, 0.50);
 
-  /* ============ 语义蓝：链接 / 焦点 / 勾选 / 深蓝选中行 ============ */
-  --color-brand: #7aaaff;
-  --color-brand-soft: #12243d;
-  --color-brand-line: #1e4976;
+  /* 侧栏 */
+  --color-sidebar: #0d0d10;
+  --color-sidebar-foreground: #9d9da8;
+  --color-sidebar-border: rgba(255, 255, 255, 0.07);
+  --color-sidebar-accent: #1a1a21;
+  --color-sidebar-accent-foreground: #f3f3f6;
+  --color-sidebar-ring: #52a8ff;
 
-  /* ============ 文字扩展 ============ */
-  --color-text: #f2f2f5;
-  --color-line: #24242a;
-  --color-line-strong: #32323a;
-  --color-line-hover: #43434d;
+  /* 信号蓝：仅用于链接、焦点环、进度与选中指示 */
+  --color-brand: #52a8ff;
+  --color-brand-soft: rgba(82, 168, 255, 0.12);
+  --color-brand-line: rgba(82, 168, 255, 0.28);
 
-  /* ============ 图表：降低饱和度，不抢主色 ============ */
-  --color-chart-1: #7aaaff;
-  --color-chart-2: #3fb950;
-  --color-chart-3: #d29922;
-  --color-chart-4: #a371f7;
-  --color-chart-5: #f85149;
+  --color-text: #f3f3f6;
+  --color-line: rgba(255, 255, 255, 0.075);
+  --color-line-strong: rgba(255, 255, 255, 0.13);
+  --color-line-hover: rgba(255, 255, 255, 0.22);
 
-  /* ============ 圆角：两档 + 2xl 与 xl 同值，阻断默认 16px ============ */
-  --radius-sm: 6px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 8px;
-  --radius-2xl: 8px;
+  /* 圆润同心圆角阶梯 */
+  --radius-xs: 6px;
+  --radius-sm: 9px;
+  --radius-md: 11px;
+  --radius-lg: 13px;
+  --radius-xl: 17px;
+  --radius-2xl: 22px;
 
-  /* ============ 字号：四档，最小 12px ============ */
+  /* 字号阶梯 */
   --text-2xs: 12px;
   --text-2xs--line-height: 16px;
   --text-xs: 12px;
@@ -93,27 +86,158 @@
   --text-sm: 13px;
   --text-sm--line-height: 19px;
   --text-base: 14px;
-  --text-base--line-height: 20px;
-  --text-lg: 20px;
+  --text-base--line-height: 21px;
+  --text-lg: 18px;
   --text-lg--line-height: 26px;
-  --text-xl: 24px;
-  --text-xl--line-height: 30px;
+  --text-xl: 22px;
+  --text-xl--line-height: 29px;
+  --text-2xl: 26px;
+  --text-2xl--line-height: 33px;
 }
 
-/* 动效令牌：三档时长，两条曲线 */
 :root {
-  --dur-1: 100ms;
-  --dur-2: 150ms;
-  --dur-3: 200ms;
-  --dur-4: 250ms;
+  --dur-instant: 90ms;
+  --dur-quick: 150ms;
+  --dur-base: 230ms;
+  --dur-slow: 360ms;
   --ease-std: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-pop: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --shadow-overlay: 0 18px 48px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* 全部动画仅驱动 GPU 合成层属性（transform / opacity），不触发 Layout 重排 */
+@keyframes mmd-page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mmd-stagger-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.986);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mmd-overlay-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mmd-overlay-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes mmd-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mmd-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.97);
+  }
+}
+
+@keyframes mmd-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mmd-toast-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.96);
+  }
+}
+
+@keyframes mmd-toast-bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes mmd-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  55% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes mmd-sheen {
+  from {
+    transform: translate3d(-120%, 0, 0);
+  }
+  to {
+    transform: translate3d(260%, 0, 0);
+  }
+}
+
+@keyframes mmd-pulse-ring {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
 }
 
 @layer base {
   * {
     @apply border-border;
+    box-sizing: border-box;
   }
 
   html {
@@ -123,65 +247,155 @@
   body {
     @apply bg-background text-foreground;
     font-family:
-      "Inter Variable", "Inter", -apple-system, "Segoe UI", "Microsoft YaHei",
+      "Inter Variable", "Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
       system-ui, sans-serif;
     font-size: var(--text-sm);
-    line-height: 1.45;
+    line-height: 1.5;
     letter-spacing: -0.006em;
     font-feature-settings: "cv05" 1, "ss03" 1;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  [data-selectable="true"] {
+    user-select: text;
   }
 
   h1,
   h2,
   h3 {
-    letter-spacing: -0.02em;
+    letter-spacing: -0.018em;
     font-weight: 600;
   }
 
   :focus-visible {
-    outline: 1px solid var(--color-ring);
-    outline-offset: 1px;
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-background), 0 0 0 3.5px var(--color-ring);
+  }
+}
+
+@layer components {
+  .surface-panel {
+    @apply rounded-2xl border border-border bg-card;
+  }
+
+  .surface-card-interactive {
+    @apply rounded-xl border border-border bg-card;
+    transition:
+      transform var(--dur-base) var(--ease-spring),
+      border-color var(--dur-quick) var(--ease-std),
+      background-color var(--dur-quick) var(--ease-std);
+    will-change: transform;
+  }
+
+  .surface-card-interactive:hover {
+    @apply border-border-hover bg-elevated;
+    transform: translate3d(0, -2px, 0);
+  }
+
+  .surface-card-interactive:active {
+    transform: translate3d(0, 0, 0) scale(0.992);
+    transition-duration: var(--dur-instant);
+  }
+
+  .surface-well {
+    @apply rounded-xl border border-border bg-surface-well;
+  }
+
+  .motion-page {
+    animation: mmd-page-enter var(--dur-base) var(--ease-out) both;
+  }
+
+  .motion-stagger {
+    animation: mmd-stagger-up 270ms var(--ease-out) both;
+    animation-delay: calc(min(var(--stagger, 0), 12) * 26ms);
+  }
+
+  .motion-pop {
+    animation: mmd-pop 240ms var(--ease-spring-pop) both;
+  }
+
+  .motion-sheen {
+    animation: mmd-sheen 1.8s var(--ease-std) infinite;
+  }
+
+  .motion-pulse-ring {
+    animation: mmd-pulse-ring 1.9s var(--ease-out) infinite;
+  }
+
+  .motion-dialog-in {
+    animation: mmd-dialog-in 210ms var(--ease-spring) both;
+  }
+
+  .motion-dialog-out {
+    animation: mmd-dialog-out 150ms var(--ease-in) both;
+  }
+
+  .motion-backdrop-in {
+    animation: mmd-overlay-fade-in 180ms var(--ease-out) both;
+  }
+
+  .motion-backdrop-out {
+    animation: mmd-overlay-fade-out 150ms var(--ease-in) both;
+  }
+
+  .motion-toast-in {
+    animation: mmd-toast-in 230ms var(--ease-spring) both;
+  }
+
+  .motion-toast-out {
+    animation: mmd-toast-out 160ms var(--ease-in) both;
   }
 }
 
 @layer utilities {
-  /* 表格、统计里的数字必须等宽，否则每行宽度跳动 */
   .tabular {
     font-variant-numeric: tabular-nums;
   }
 }
 
-/* 自定义滚动条：细、暗、不抢戏 */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
 ::-webkit-scrollbar-thumb {
-  background: #2a2a30;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #3a3a42;
+  background: rgba(255, 255, 255, 0.13);
+  border-radius: 999px;
 }
 
-/* 拖拽区 */
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
 .drag-region {
   -webkit-app-region: drag;
 }
+
 .no-drag {
   -webkit-app-region: no-drag;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 0ms;
+    --dur-quick: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }

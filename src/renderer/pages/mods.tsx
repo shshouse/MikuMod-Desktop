@@ -1,14 +1,26 @@
 import { Clock, Loader2, SlidersHorizontal, Star, TrendingUp } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Button } from "@/components/ui/button"
 import { ModCard } from "@/components/mod-card"
+import { Button } from "@/components/ui/button"
+import {
+  AnimatedNumber,
+  SlidingSegmented,
+  type SegmentedOption,
+} from "@/components/ui/motion-primitives"
+import { staggerStyle } from "@/lib/utils"
+import { queueOneClickInstallByModNumber, showOneClickInstallError } from "@/download/mod-install"
 import { fetchMods } from "@/lib/api"
 import type { SearchModSummary } from "@/lib/api"
 import { getDesktopSettings } from "@/lib/desktop-config"
-import { cn } from "@/lib/utils"
-import { queueOneClickInstallByModNumber, showOneClickInstallError } from "@/download/mod-install"
 
-const categories = ["全部", "热门", "最新", "推荐"] as const
+type ModCategory = "全部" | "热门" | "最新" | "推荐"
+
+const categoryOptions: readonly SegmentedOption<ModCategory>[] = [
+  { value: "全部", label: "全部" },
+  { value: "热门", label: "热门" },
+  { value: "最新", label: "最新" },
+  { value: "推荐", label: "推荐" },
+]
 
 interface ModsPageProps {
   searchQuery: string
@@ -18,7 +30,7 @@ interface ModsPageProps {
 }
 
 export function ModsPage({ searchQuery, localPaths, onSetPath, onNavigate }: ModsPageProps) {
-  const [activeCategory, setActiveCategory] = useState<(typeof categories)[number]>("全部")
+  const [activeCategory, setActiveCategory] = useState<ModCategory>("全部")
   const [mods, setMods] = useState<SearchModSummary[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [page, setPage] = useState(0)
@@ -27,26 +39,29 @@ export function ModsPage({ searchQuery, localPaths, onSetPath, onNavigate }: Mod
   const [installingId, setInstallingId] = useState<string | null>(null)
   const PAGE_SIZE = 24
 
-  const loadMods = useCallback(async (p: number) => {
-    if (p === 0) setIsLoading(true)
-    else setLoadingMore(true)
-    try {
-      const data = await fetchMods({ q: searchQuery || undefined, page: p, limit: PAGE_SIZE })
-      if (p === 0) {
-        setMods(data.mods || [])
-      } else {
-        setMods((prev) => [...prev, ...(data.mods || [])])
+  const loadMods = useCallback(
+    async (p: number) => {
+      if (p === 0) setIsLoading(true)
+      else setLoadingMore(true)
+      try {
+        const data = await fetchMods({ q: searchQuery || undefined, page: p, limit: PAGE_SIZE })
+        if (p === 0) {
+          setMods(data.mods || [])
+        } else {
+          setMods((prev) => [...prev, ...(data.mods || [])])
+        }
+        setTotal(data.total || 0)
+        setPage(p)
+      } catch (error) {
+        console.error("Failed to fetch mods:", error)
+        if (p === 0) setMods([])
+      } finally {
+        setIsLoading(false)
+        setLoadingMore(false)
       }
-      setTotal(data.total || 0)
-      setPage(p)
-    } catch (error) {
-      console.error("Failed to fetch mods:", error)
-      if (p === 0) setMods([])
-    } finally {
-      setIsLoading(false)
-      setLoadingMore(false)
-    }
-  }, [PAGE_SIZE, searchQuery])
+    },
+    [PAGE_SIZE, searchQuery],
+  )
 
   useEffect(() => {
     setPage(0)
@@ -67,13 +82,21 @@ export function ModsPage({ searchQuery, localPaths, onSetPath, onNavigate }: Mod
     }
   }, [activeCategory, mods])
 
+  const featuredCount = useMemo(
+    () => mods.filter((mod) => (mod.tags || []).includes("精选")).length,
+    [mods],
+  )
+
   const startInstall = async (mod: SearchModSummary) => {
-    if (!mod.mod_number) { openModDetail(mod.mod_number || mod.id); return }
+    if (!mod.mod_number) {
+      openModDetail(mod.mod_number || mod.id)
+      return
+    }
     setInstallingId(mod.id)
     try {
       await queueOneClickInstallByModNumber({
         modNumber: mod.mod_number,
-        resolveGamePath: async (gameId) => localPaths[gameId] || await onSetPath(gameId),
+        resolveGamePath: async (gameId) => localPaths[gameId] || (await onSetPath(gameId)),
       })
     } catch (error) {
       showOneClickInstallError(error)
@@ -94,94 +117,116 @@ export function ModsPage({ searchQuery, localPaths, onSetPath, onNavigate }: Mod
   const hasMore = (page + 1) * PAGE_SIZE < total
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
-      <div className="p-5 space-y-4">
-        {/* Page header */}
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold tracking-tight">模组库</h2>
+    <div className="flex h-full flex-col overflow-y-auto">
+      <div className="space-y-5 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">模组库</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">浏览、搜索并一键部署模组到本地游戏目录</p>
+          </div>
           <div className="flex items-center gap-2">
-            {categories.map((category) => (
-              <button
-                key={category}
-                onClick={() => setActiveCategory(category)}
-                className={cn(
-                  "px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors",
-                  activeCategory === category
-                    ? "bg-blue-500/15 text-blue-400"
-                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                )}
-              >
-                {category}
-              </button>
-            ))}
-            <Button variant="outline" size="sm" className="gap-1.5 rounded-lg ml-1" onClick={() => setActiveCategory("全部")}>
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              重置
-            </Button>
+            <SlidingSegmented
+              options={categoryOptions}
+              value={activeCategory}
+              onValueChange={setActiveCategory}
+              size="sm"
+            />
+            {activeCategory !== "全部" ? (
+              <Button variant="outline" size="sm" className="rounded-full" onClick={() => setActiveCategory("全部")}>
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                重置
+              </Button>
+            ) : null}
           </div>
         </div>
 
-        {/* Stats cards row */}
-        <div className="grid grid-cols-3 gap-3">
-          {[
-            { icon: TrendingUp, label: "当前展示", value: filteredMods.length || "-" },
-            { icon: Clock, label: "最新上架", value: filteredMods[0]?.created_at ? new Date(filteredMods[0].created_at).toLocaleDateString() : "-" },
-            { icon: Star, label: "精选推荐", value: mods.filter((mod) => (mod.tags || []).includes("精选")).length || "-" },
-          ].map((stat) => (
-            <div key={stat.label} className="flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-card">
-              <div className="w-9 h-9 rounded-xl bg-blue-500/10 flex items-center justify-center shrink-0">
-                <stat.icon className="w-4 h-4 text-blue-400" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">{stat.label}</p>
-                <p className="text-base font-semibold">{stat.value}</p>
-              </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="surface-panel motion-stagger flex items-center gap-3.5 px-4 py-3.5" style={staggerStyle(0)}>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary">
+              <TrendingUp className="h-4 w-4 text-foreground" />
             </div>
-          ))}
+            <div>
+              <p className="text-xs text-muted-foreground">当前展示</p>
+              <p className="text-base font-semibold text-foreground">
+                <AnimatedNumber value={filteredMods.length || null} />
+              </p>
+            </div>
+          </div>
+
+          <div className="surface-panel motion-stagger flex items-center gap-3.5 px-4 py-3.5" style={staggerStyle(1)}>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary">
+              <Clock className="h-4 w-4 text-foreground" />
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">最新上架</p>
+              <p className="tabular text-base font-semibold text-foreground">
+                {filteredMods[0]?.created_at ? new Date(filteredMods[0].created_at).toLocaleDateString() : "-"}
+              </p>
+            </div>
+          </div>
+
+          <div className="surface-panel motion-stagger flex items-center gap-3.5 px-4 py-3.5" style={staggerStyle(2)}>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary">
+              <Star className="h-4 w-4 text-foreground" />
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">精选推荐</p>
+              <p className="text-base font-semibold text-foreground">
+                <AnimatedNumber value={featuredCount || null} />
+              </p>
+            </div>
+          </div>
         </div>
 
-        {/* Mod grid section */}
-        <div className="rounded-2xl bg-card p-4">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-medium">模组列表</h3>
-            <span className="text-xs text-muted-foreground">{total} 个模组</span>
+        <div className="surface-panel p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-foreground">模组列表</h3>
+            <span className="tabular rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs text-muted-foreground">
+              <AnimatedNumber value={total} /> 个模组
+            </span>
           </div>
 
           {isLoading ? (
-            <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
-              <Loader2 className="w-8 h-8 animate-spin" />
+            <div className="flex h-64 flex-col items-center justify-center gap-3 text-muted-foreground">
+              <Loader2 className="h-6 w-6 animate-spin" />
               <p className="text-sm">正在加载模组...</p>
             </div>
           ) : filteredMods.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
-              <p className="text-sm">没有符合条件的模组</p>
+            <div className="flex h-64 flex-col items-center justify-center gap-2 text-muted-foreground">
+              <p className="text-sm text-foreground">没有符合条件的模组</p>
+              <p className="text-xs text-subtle">尝试调整关键词或切换顶部筛选条件</p>
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                {filteredMods.map((mod) => (
+              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {filteredMods.map((mod, idx) => (
                   <ModCard
                     key={mod.id}
                     mod={mod}
+                    className="motion-stagger"
+                    style={staggerStyle(idx)}
                     onDetail={() => openModDetail(mod.mod_number || mod.id)}
                     onInstall={() => void startInstall(mod)}
                     installing={installingId === mod.id}
                   />
                 ))}
               </div>
-              {hasMore && (
-                <div className="text-center pt-5">
+              {hasMore ? (
+                <div className="pt-6 text-center">
                   <Button
                     variant="outline"
-                    size="sm"
-                    className="rounded-lg"
-                    onClick={() => loadMods(page + 1)}
+                    size="pill"
+                    onClick={() => void loadMods(page + 1)}
                     disabled={loadingMore}
                   >
-                    {loadingMore ? <Loader2 className="w-4 h-4 animate-spin" /> : `加载更多 (${mods.length}/${total})`}
+                    {loadingMore ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      `加载更多 (${mods.length}/${total})`
+                    )}
                   </Button>
                 </div>
-              )}
+              ) : null}
             </>
           )}
         </div>
